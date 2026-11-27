@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+
+# JavaScript / TypeScript / Node
+node_modules/
+dist/
+build/
+.next/
+
+# Python
+__pycache__/
+.venv/
+venv/
+*.pyc
+
+# IDEs & Editors
+.idea/
+.vscode/
+
+# Logs
+*.log
