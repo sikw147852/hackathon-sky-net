@@ -14,9 +14,10 @@
   3. **Узкое горлышко роутера и проверка тарифа клиента:** честно проверяет запрошенный клиентом тариф на достаточность под нагрузку семьи (например, 100 Мбит/с для 3–4 человек с созвонами) и предупреждает, если старый роутер обрежет скорость 400–1000 Мбит/с.
 - **Фонетический резолвер СПб и ЛО (`geo/`):** понимает разговорные формулировки, склонения, пригороды (Мурино, Кудрово, Шушары, Парголово и др.), корпуса, строения, литеры, этажи и квартиры.
 - **Детерминированный домен (`skynet_domain/`, `data/`):** все цены, скорости, акции и оборудование берутся строго из каталога [`data/skynet_catalog.json`](data/skynet_catalog.json) (верифицирован по `skynet.ru` на `27.11.2026`), что гарантирует **0 выдуманных цен**.
-- **Голосовой конвейер (`voice_core/`):** браузерный WebSocket PCM16 16 кГц (без телефонии и SIP), локальный STT `GigaAM-v3 ONNX` + `Silero VAD` + `Smart Turn v3`, плавное прерывание (`BargeInController`), синтез речи `ElevenLabs` + русский телеком-нормализатор и RAM-кэш мостиков.
+- **Голосовой конвейер (`voice_core/`):** браузерный WebSocket PCM16 16 кГц (без телефонии и SIP), локальный STT `GigaAM-v3 ONNX` + `Silero VAD` с **ближнепольным микрофонным гейтом** (`gate_abs_floor_rms=500`, адаптивный порог `-14 дБ`, пост-ASR отбраковка `< 0.30` от уровня пользователя, `echo_duck_db=6.0`, отключение браузерного `autoGainControl` и пост-гейт выравнивание `InboundLeveler`), **`Smart Turn v3`** (`smart-turn-v3.2-cpu.onnx` + `heuristic_ru` fallback), транзакционное окно фиксации хода, `BargeInController`, потоковый TTS `ElevenLabs` (`eleven_turbo_v2_5`) + русский телеком-нормализатор и RAM-кэш мостиков.
+- **LLM и диалог (`dialog/`):** `gpt-5.4-mini` (`LLM_SERVICE_TIER=priority`, OpenAI / xAI Grok-совместимо + встроенный детерминированный offline NLU fallback), единый путь через `MarinaDialogEngine` и `PostCallAuditor` (0–100).
 - **Split-Screen Web UI (`web_ui/`):** слева — звонок и сравнение тарифов «сейчас vs после акции»; справа — Live CRM для специалиста SkyNet (адрес, статус покрытия, потребности, скоринг, очередь заявок SQLite и `PostCallAuditor` 0–100).
-- **Session Resume (30 мин) & Voice Arena (`tests/arena/`):** восстановление прерванного звонка по `caller_id` из SQLite + автоматический прогон **36 сценариев** с контролем галлюцинаций и времени отклика.
+- **Session Resume (30 мин), Voice Arena (`tests/arena/`) и Release QA:** восстановление прерванного звонка по `caller_id` из SQLite, автопрогон **36 сценариев Арены** и **20 релизных QA-сценариев** ([`tests/test_release_20_scenarios.py`](tests/test_release_20_scenarios.py)).
 
 ---
 
@@ -29,7 +30,7 @@
        ▼                                                            ▼
 [voice_core/]                                              [dialog/MarinaDialogEngine]
  • Silero VAD + GigaAM-v3 ONNX + Smart Turn v3              • Роутер (подключение / ТП / оплата / B2B)
- • BargeInController + Telecom Normalizer                   • OpenAI / xAI Grok + offline NLU fallback
+ • Far-Field Mic Gate + InboundLeveler + BargeIn            • gpt-5.4-mini (OpenAI/Grok) + offline NLU fallback
  • ElevenLabs Streaming TTS + RAM Filler Cache              • PostCallAuditor (0–100 баллов)
                                                                     │
                               ┌─────────────────────────────────────┴────────────────────────┐
@@ -52,7 +53,8 @@
 | [`voice_core/`](voice_core/) | Локальный STT (`GigaAM-v3`), потоковый TTS (`ElevenLabs`), DSP, нормализатор, `BargeIn` |
 | [`web_ui/`](web_ui/) | Статический Split-Screen интерфейс (клиент + Live CRM специалиста) |
 | [`tests/arena/`](tests/arena/) | Voice Arena (36 сценариев), симулятор клиента и кейс до/после для Слайда 5 |
-| [`docs/`](docs/) | Презентация, демо-видео, шаблон SkyNet Signal, отчёт Арены и материалы Слайда 5 |
+| [`tests/test_release_20_scenarios.py`](tests/test_release_20_scenarios.py) | Автоматизированный QA-набор на 20 релизных сценариев (офлайн, без внешних API) |
+| [`docs/`](docs/) | Презентация, демо-видео, шаблон SkyNet Signal, отчёт Арены, QA-аудит и материалы Слайда 5 |
 
 ---
 
@@ -64,60 +66,57 @@
 - Python **3.11+** (проверено на Python 3.12 и 3.13)
 - `git`
 
-### 2. Установка
+### 2. Быстрый старт за 3 команды (без `.env` и API-ключей)
 
 ```bash
-git clone https://github.com/sikw147852/hackathon-sky-net.git
-cd hackathon-sky-net
-
-python3 -m venv .venv
-source .venv/bin/activate
-
-pip install --upgrade pip
-pip install -e ".[dev]"
+git clone https://github.com/sikw147852/hackathon-sky-net.git && cd hackathon-sky-net
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8000
 ```
 
-*(Опционально, для локального микрофонного STT `GigaAM-v3 ONNX`: `pip install -e ".[voice]`".)*
+Откройте в браузере `http://127.0.0.1:8000/` и используйте текстовые/сценарные чипы или API.
 
-*(Опционально, для включения проверки по 27 500+ реальным домам СПб и ЛО из публичного реестра `skynet.ru/data/addresses.json`:)*
+#### Опционально: локальный голос (`GigaAM-v3` + `Smart Turn v3`) и публичная база адресов
 ```bash
+.venv/bin/pip install -e ".[dev,voice]"
+.venv/bin/python scripts/download_smart_turn.py --verify
 .venv/bin/python scripts/sync_skynet_addresses.py
 ```
-*(Файл кэшируется в `data/runtime/skynet_addresses.json` и игнорируется Git; без него система автоматически работает на встроенном `data/mock_coverage.json`.)*
+- `scripts/download_smart_turn.py --verify` скачивает открытую CPU ONNX-модель `smart-turn-v3.2-cpu.onnx` (`~8.3 МБ`) в `models/smart-turn/` без ключей; без неё работает `heuristic_ru` fallback.
+- `scripts/sync_skynet_addresses.py` кэширует 27 590 реальных домов из `skynet.ru/data/addresses.json` в `data/runtime/skynet_addresses.json` (игнорируется Git); без него система автоматически работает на встроенном [`data/mock_coverage.json`](data/mock_coverage.json).
 
-### 3. Конфигурация `.env`
+### 3. Конфигурация `.env` (для LLM `gpt-5.4-mini` и голоса `ElevenLabs`)
 
 ```bash
 cp .env.example .env
 ```
 
-При необходимости заполните в `.env` свои ключи (`LLM_API_KEY`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`). **Файл `.env` исключён из Git через `.gitignore` — никогда не коммитьте ключи в репозиторий.**
+Заполните в `.env` свои ключи (`LLM_API_KEY`, при необходимости `LLM_MODEL=gpt-5.4-mini`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`). **Файл `.env` исключён из Git через `.gitignore` — никогда не коммитьте ключи в репозиторий.**
 
-### 4. Запуск веб-сервера и демо UI
-
-```bash
-.venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Откройте в браузере: `http://127.0.0.1:8000/`
+### 4. Проверка в демо UI и `health`
 
 - Нажмите **«Позвонить Марине»**, выберите готовый чип (**Сценарий 1** или **Сценарий 2**) или введите реплики вручную.
 - Для проверки **Session Resume (30 мин)** нажмите **«Обрыв → Перезвонить (30 мин)»** в шапке.
-- Проверка здоровья сервиса: `GET http://127.0.0.1:8000/health`
+- Проверка здоровья сервиса и активных режимов (`llm_model`, `smart_turn_mode`, `stt_local_available`): `GET http://127.0.0.1:8000/health`
 
 ---
 
 ## Тестирование и Voice Arena (36 сценариев)
 
-1. **Полный набор unit- и интеграционных тестов (`pytest`):**
+1. **Полный набор unit-, voice- и релизных QA-тестов (`pytest`):**
    ```bash
    .venv/bin/pytest -v
    ```
+   *(Примечание: для прохождения регрессионного теста по реальному дому `Комендантский проспект, 31, к. 1` в `tests/test_dialog_and_auditor.py` на чистом клоне предварительно выполните `.venv/bin/python scripts/sync_skynet_addresses.py`; релизный набор `tests/test_release_20_scenarios.py` и Voice Arena работают полностью офлайн и без публичного реестра.)*
 2. **Прогон Voice Arena (36 сценариев + кейс до/после для Слайда 5):**
    ```bash
    .venv/bin/python -m tests.arena.run_arena --slide5 --report docs/arena-report.json
    ```
    Ожидаемый результат: **`36/36 passed (100.0%)`**, `price_hallucinations=0`, `model_code_leaks=0`, `jargon_leaks=0`, `avg_audit=100/100`.
+3. **Офлайн-реплей записанного аудио звонка через ближнепольный гейт:**
+   ```bash
+   .venv/bin/python scripts/replay_call_audio.py --mp3 data/runtime/call_logs/<call_id>/call.mp3 --echo-duck
+   ```
 
 ---
 
@@ -127,6 +126,8 @@ cp .env.example .env
 - **Демонстрационное видео (< 60 сек):** [`docs/clodex-skynet-demo.mp4`](docs/clodex-skynet-demo.mp4)
 - **Доказательство улучшения для Слайда 5 (до/после + таблица метрик):** [`docs/slide5-before-after-evidence.md`](docs/slide5-before-after-evidence.md)
 - **JSON-отчёт прогона 36 сценариев:** [`docs/arena-report.json`](docs/arena-report.json)
+- **Релизный QA-аудит, метрики и чек-лист секретов:** [`docs/qa/release_audit.md`](docs/qa/release_audit.md)
+- **Посекундный план съёмки демо-видео (55 с):** [`docs/qa/demo-video-shotlist.md`](docs/qa/demo-video-shotlist.md)
 
 ---
 
