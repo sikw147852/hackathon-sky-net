@@ -845,7 +845,8 @@ function computeManager(liveCtx, flags) {
     const isErr = ticket.ticket_type === "TECH_SUPPORT" || ticket.ticket_type === "BILLING";
     dot = isErr ? "#fda4af" : ticket.ticket_type === "ORDER" ? "#5eead4" : "#c4b5fd";
     const kindLabel = ticket.ticket_type === "ORDER" ? "Заявка SKY" : ticket.ticket_type === "ADDRESS_CHECK" ? "Проверка CHK" : "Зафиксировано";
-    statusText = `${kindLabel} · ${ticket.ticket_id}`;
+    const auditSuffix = audit ? ` · Аудит ${audit.score}/100` : "";
+    statusText = `${kindLabel} · ${ticket.ticket_id}${auditSuffix}`;
   } else if (connected) {
     dot = "#38bdf8";
     statusText = `Собрано ${doneCount} из ${flags.length}`;
@@ -887,6 +888,7 @@ function computeManager(liveCtx, flags) {
 
   return {
     dot,
+    isLive: Boolean(connected && !dropped && !ticket),
     statusText,
     rows: [
       { k: "Адрес", v: fullAddr, tone: cov?.status === "UNKNOWN" ? "warn" : (!addrStr && !connected ? "muted" : undefined) },
