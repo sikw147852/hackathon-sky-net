@@ -47,12 +47,92 @@ _LEAD_OPENERS = (
 
 
 @dataclass
+class PendingOffer:
+    offer_id: str
+    kind: str  # "tariff" | "address_check" | "planned_lead"
+    tariff_id: str = ""
+    offered_tariff_ids: tuple[str, ...] = ()
+    address_key: str = ""
+    text: str = ""
+    delivered: bool = False
+    has_post_promo: bool = False
+    asked_router: bool = False
+
+
+@dataclass
 class DialogRuntimeContext:
     state: ConsultState
     transcript: list[TranscriptEntry] = field(default_factory=list)
     started_monotonic: float = field(default_factory=time.monotonic)
     awaiting_resume_confirmation: bool = False
     resumed_from_checkpoint: bool = False
+    resumed_source_session_id: str = ""
+    presented_tariffs: bool = False
+    pending_offer: PendingOffer | None = None
+    last_delivered_offer: PendingOffer | None = None
+    asked_router_question: bool = False
+    asked_order_fields: bool = False
+    asked_cable_question: bool = False
+    flat_had_previous_contract: bool = False
+    cable_present: bool | None = None
+    router_model_named: str = ""
+    explicit_tariff_choice_id: str | None = None
+    explicit_payment_period: str | None = None
+    declined_equipment: set[str] = field(default_factory=set)
+    handled_objections: set[str] = field(default_factory=set)
+    last_reply_source: str = "greeting"
+    last_reply_fallback_reason: str = ""
+    heard_check_count: int = 0
+    declined_non_ready_check: bool = False
+
+    def get_delivered_offer(self) -> PendingOffer | None:
+        if self.pending_offer is not None and self.pending_offer.delivered:
+            return self.pending_offer
+        if self.last_delivered_offer is not None and self.last_delivered_offer.delivered:
+            return self.last_delivered_offer
+        return None
+
+    def reset_for_address_change(self) -> None:
+        self.presented_tariffs = False
+        self.pending_offer = None
+        self.last_delivered_offer = None
+        self.asked_router_question = False
+        self.asked_order_fields = False
+        self.asked_cable_question = False
+        self.flat_had_previous_contract = False
+        self.cable_present = None
+        self.explicit_tariff_choice_id = None
+        self.declined_non_ready_check = False
+        self.heard_check_count = 0
+
+    def reset_for_full_restart(self, new_state: ConsultState) -> None:
+        self.state = new_state
+        self.awaiting_resume_confirmation = False
+        self.resumed_from_checkpoint = False
+        self.resumed_source_session_id = ""
+        self.presented_tariffs = False
+        self.pending_offer = None
+        self.last_delivered_offer = None
+        self.asked_router_question = False
+        self.asked_order_fields = False
+        self.asked_cable_question = False
+        self.flat_had_previous_contract = False
+        self.cable_present = None
+        self.router_model_named = ""
+        self.explicit_tariff_choice_id = None
+        self.explicit_payment_period = None
+        self.declined_equipment.clear()
+        self.handled_objections.clear()
+        self.heard_check_count = 0
+        self.declined_non_ready_check = False
+        self.last_reply_fallback_reason = ""
+
+    def last_completed_assistant_text(self) -> str:
+        """Return text of the most recent non-interrupted assistant turn for anti-repeat checks."""
+        for entry in reversed(self.transcript):
+            if entry.role == "assistant" and not entry.interrupted and entry.text:
+                return entry.text
+        return ""
 
     def add_user_turn(self, text: str) -> None:
         ms = int((time.monotonic() - self.started_monotonic) * 1000)

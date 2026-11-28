@@ -1,7 +1,28 @@
 {
   "is_mock_data": true,
-  "description": "Учебная база покрытия адресов СПб и ЛО для прототипа Clodex (SkyNet Signal)",
+  "description": "Оверрайды и учебная база покрытия адресов СПб и ЛО для гибридного прототипа Clodex (SkyNet Signal)",
+  "force_unknown": [
+    {"city": "Санкт-Петербург", "street": "Парашютная улица", "house": "18", "corpus": "2"},
+    {"city": "Санкт-Петербург", "street": "Улица Маршала Говорова", "house": "18", "corpus": "2"},
+    {"city": "Санкт-Петербург", "street": "Проспект Ветеранов", "house": "18", "corpus": "2"},
+    {"city": "Санкт-Петербург", "street": "Невский проспект", "house": "999", "corpus": ""},
+    {"city": "Парголово", "street": "Заречная улица", "house": "25", "corpus": ""}
+  ],
   "records": [
+    {
+      "home_id": "mock-par-17-1",
+      "city": "Санкт-Петербург",
+      "street": "Парашютная улица",
+      "house": "17",
+      "corpus": "1",
+      "status": "READY",
+      "is_residential": true,
+      "tech": "ethernet",
+      "max_mbps": 800,
+      "promo_eligible": true,
+      "free_ports": true,
+      "note": "Подтверждено контрольным звонком в SkyNet (28.11.2026): скорости 100/400/800 Мбит/с, акции «Хочу» на 100 и 400 Мбит/с."
+    },
     {
       "home_id": "mock-kom-17-1",
       "city": "Санкт-Петербург",

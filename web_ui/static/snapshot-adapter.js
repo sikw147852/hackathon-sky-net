@@ -1,0 +1,945 @@
+// Adapter translating live backend ConsultState / TicketRecord / AuditReport
+// into teammate's CallSnapshot contract + actualized SkyNet showcase SCENARIOS.
+
+export const FLAG_TITLES = [
+  "Приветствие и цель",
+  "Проверка адреса",
+  "Нагрузка и устройства",
+  "Тариф и роутер",
+  "Время визита мастера",
+];
+
+export const SCENARIOS = [
+  {
+    id: "active",
+    key: "1",
+    shortLabel: "Активный звонок",
+    boardTitle: "Активный звонок",
+    boardDesc: "Живой разговор в процессе: видно историю, 5 флагов и честную цену после акции.",
+    boardDot: "#38bdf8",
+    meta: "+7 (921) 482-19-04 · 01:18",
+    headline: "Согласует тариф 400 Мбит/с и роутер",
+    orbMode: "voice",
+    messages: [
+      {
+        who: "agent",
+        time: "00:04",
+        text: "Здравствуйте, меня зовут Марина, консультант компании СкайНэт. Назовите ваш адрес подключения — проверю техническую возможность.",
+      },
+      {
+        who: "client",
+        time: "00:14",
+        text: "Привет, нужно провести интернет домой. Комендантский проспект, 34, корпус 1.",
+      },
+      {
+        who: "agent",
+        time: "00:22",
+        text: "Отлично, дом подключён к нашей сети. Сколько устройств будет одновременно и для каких задач?",
+      },
+      {
+        who: "client",
+        time: "00:38",
+        text: "Двое на удалёнке с видеозвонками, 4K-телевизор и два телефона.",
+      },
+      {
+        who: "agent",
+        time: "00:52",
+        text: "Подойдёт «Хочу СкайНэт 400»: первые 120 дней по 575 ₽ в месяц (взнос 2 300 ₽, монтаж 0 ₽), а после акции по Т-400 — 1 700 ₽ помесячно или от 850 ₽ по годовому абонементу. Нужен наш гигабитный роутер за 3 500 ₽ или есть свой?",
+      },
+      {
+        who: "client",
+        time: "01:12",
+        text: "Да, 400 подходит отлично. Роутер давайте сразу от мастера, чтобы не ездить в магазин.",
+      },
+      {
+        who: "agent",
+        time: "01:17",
+        text: "Добавила роутер к заявке. Когда вам удобно принять монтажника — завтра днём или с учётом графика УК до 18:00?",
+      },
+    ],
+    flags: [
+      { status: "done", note: "Подключение" },
+      { status: "done", note: "Оптика есть" },
+      { status: "done", note: "5 устройств · 4K" },
+      { status: "active", note: "400 + Cudy WR3000" },
+      { status: "pending", note: "Выбор слота" },
+    ],
+    tariffs: {
+      mode: "ranked",
+      items: [
+        {
+          name: "Хочу СкайНэт 400",
+          price: "400 Мбит/с · 575 ₽ → 850 ₽ аб.",
+          bars: 5,
+          cue: "Подтверждён клиентом",
+        },
+        {
+          name: "Хочу СкайНэт 100",
+          price: "100 Мбит/с · 325 ₽ → 700 ₽ аб.",
+          bars: 3,
+        },
+        {
+          name: "Хочу СкайНэт 1000",
+          price: "1000 Мбит/с · 540 ₽ → 1 000 ₽ аб.",
+          bars: 1,
+        },
+      ],
+    },
+    manager: {
+      dot: "#38bdf8",
+      statusText: "Собрано 4 из 5",
+      rows: [
+        { k: "Адрес", v: "Комендантский пр., д. 34, корп. 1" },
+        { k: "Услуга", v: "Интернет + настройка Wi-Fi" },
+        { k: "Тариф", v: "Хочу СкайНэт 400 · 575 ₽/мес (далее от 850 ₽)" },
+        { k: "Роутер", v: "Cudy WR3000 · 3 500 ₽" },
+        { k: "Контакт", v: "+7 (921) 482-19-04 · слот уточняется" },
+        { k: "Комментарий", v: "Привезти роутер; проверить 8-жильный кабель" },
+      ],
+      summary:
+        "Клиент подтвердил 400 Мбит/с и гигабитный роутер после озвучивания цены после акции. Осталось согласовать окно визита с учётом допуска УК.",
+      cta: { tone: "primary", label: "Перехватить звонок", doneLabel: "В работе ✓" },
+    },
+  },
+  {
+    id: "success",
+    key: "2",
+    shortLabel: "Заявка собрана",
+    boardTitle: "Заявка собрана",
+    boardDesc: "Эталонный исход: все 5 этапов закрыты, свой роутер учтён, заявка SKY-2026-0042.",
+    boardDot: "#5eead4",
+    meta: "+7 (911) 704-33-12 · 01:48",
+    headline: "Заявка SKY-2026-0042 полностью собрана",
+    orbMode: "success",
+    messages: [
+      {
+        who: "agent",
+        time: "00:05",
+        text: "Здравствуйте, меня зовут Марина, консультант компании СкайНэт. Назовите, пожалуйста, адрес и задачи для интернета.",
+      },
+      {
+        who: "client",
+        time: "00:18",
+        text: "Улица Оптиков, 45, корпус 2, квартира 84, этаж 7. Хочу 400 мегабит сразу по абонементу на полгода.",
+      },
+      {
+        who: "agent",
+        time: "00:34",
+        text: "Дом в сети. По тарифу Т-400 полугодовой абонемент выходит по 900 ₽ в месяц (подключение 0 ₽; помесячно было бы 1 700 ₽). Роутер у вас свой или нужен наш?",
+      },
+      {
+        who: "client",
+        time: "00:52",
+        text: "Роутер уже есть, с гигабитными портами.",
+      },
+      {
+        who: "agent",
+        time: "01:10",
+        text: "Отлично, покупать новый не нужно — мастер настроит ваш бесплатно. Назовите удобный день и время визита.",
+      },
+      {
+        who: "client",
+        time: "01:28",
+        text: "В субботу с 11:00 до 14:00, только не звоните раньше 10:30.",
+      },
+      {
+        who: "agent",
+        time: "01:42",
+        text: "Заявка SKY-2026-0042 оформлена на субботу с 11 до 14. Накануне придёт СМС; мастер на месте создаст ЛК и поможет с безналичной оплатой — понадобится паспорт.",
+      },
+      { who: "system", tone: "success", text: "Заявка SKY-2026-0042 сформирована · Аудит 100/100" },
+    ],
+    flags: [
+      { status: "done", note: "Абонемент 180 дн." },
+      { status: "done", note: "ул. Оптиков, 45к2" },
+      { status: "done", note: "400 Мбит/с · запрос" },
+      { status: "done", note: "Т-400 · свой роутер" },
+      { status: "done", note: "Сб 11:00–14:00" },
+    ],
+    tariffs: {
+      mode: "ranked",
+      items: [
+        {
+          name: "Тариф Т-400 / Т-500",
+          price: "400 Мбит/с · 900 ₽/мес (180 дн.)",
+          bars: 5,
+          cue: "Оформлен в заявке SKY-2026-0042",
+        },
+        {
+          name: "Хочу СкайНэт 400",
+          price: "400 Мбит/с · 575 ₽ (120 дн.) → от 850 ₽",
+          bars: 4,
+        },
+        {
+          name: "Тариф Т-100 / Т-250",
+          price: "100 Мбит/с · 750 ₽/мес (180 дн.)",
+          bars: 2,
+        },
+      ],
+    },
+    manager: {
+      dot: "#5eead4",
+      statusText: "Готово к CRM · SKY-2026-0042",
+      rows: [
+        { k: "Адрес", v: "ул. Оптиков, д. 45, корп. 2, эт. 7, кв. 84" },
+        { k: "Услуга", v: "Интернет · абонемент 180 дн. (подкл. 0 ₽)" },
+        { k: "Тариф", v: "Т-400 / Т-500 · 900 ₽/мес (к оплате 5 400 ₽)" },
+        { k: "Роутер", v: "Свой гигабитный (настройка бесплатно)" },
+        { k: "Контакт", v: "+7 (911) 704-33-12 · Сб 11:00–14:00" },
+        { k: "Комментарий", v: "Не звонить раньше 10:30; паспорт и ЛК без наличных" },
+      ],
+      summary:
+        "Марина проверила гигабитность роутера, не навязывала покупку, закрыла полугодовой абонемент и предупредила про паспорт и безналичное пополнение ЛК.",
+      cta: { tone: "primary", label: "Передать в CRM", doneLabel: "Передано в CRM ✓" },
+    },
+  },
+  {
+    id: "dropped",
+    key: "3",
+    shortLabel: "Клиент сбросил",
+    boardTitle: "Клиент сбросил звонок",
+    boardDesc: "Обрыв на 01:18 после цены роутера 3 500 ₽ — чекпоинт сохранён на 30 минут.",
+    boardDot: "#a78bfa",
+    meta: "+7 (952) 319-88-40 · 01:18",
+    headline: "Клиент прервал вызов при обсуждении роутера",
+    orbMode: "calm_warn",
+    messages: [
+      {
+        who: "agent",
+        time: "00:04",
+        text: "Здравствуйте, меня зовут Марина, консультант СкайНэт. Назовите адрес подключения, проверю ваш дом.",
+      },
+      { who: "client", time: "00:18", text: "Проспект Просвещения, 62, квартира 210." },
+      {
+        who: "agent",
+        time: "00:28",
+        text: "Дом подключён к нашей сети. Сколько устройств будет в сети одновременно?",
+      },
+      { who: "client", time: "00:41", text: "Ноутбук, телевизор и два телефона, часто видеозвонки." },
+      {
+        who: "agent",
+        time: "00:54",
+        text: "Подойдёт «Хочу СкайНэт 400» по 575 ₽ на 120 дней (далее 1 700 ₽ помесячно или от 850 ₽ по абонементу). Плюс для 400 мегабит нужен гигабитный роутер — аренды у нас нет, новый стоит 3 500 ₽ и остаётся у вас навсегда.",
+      },
+      { who: "client", time: "01:14", text: "Ого, три с половиной сразу… ладно, я подумаю…" },
+      { who: "system", tone: "warn", text: "Абонент положил трубку · Чекпоинт сохранён на 30 мин" },
+    ],
+    flags: [
+      { status: "done", note: "Подключение" },
+      { status: "done", note: "пр. Просвещения, 62" },
+      { status: "done", note: "4 устройства · звонки" },
+      { status: "stopped", note: "Пауза на 3 500 ₽" },
+      { status: "pending", note: "Чекпоинт 30 мин" },
+    ],
+    tariffs: {
+      mode: "ranked",
+      items: [
+        {
+          name: "Хочу СкайНэт 400",
+          price: "400 Мбит/с · 575 ₽ → 850 ₽ аб.",
+          bars: 4,
+          cue: "Не успели согласовать",
+        },
+        {
+          name: "Хочу СкайНэт 100",
+          price: "100 Мбит/с · 325 ₽ → 700 ₽ аб.",
+          bars: 3,
+        },
+        {
+          name: "Хочу СкайНэт 1000",
+          price: "1000 Мбит/с · 540 ₽ → 1 000 ₽ аб.",
+          bars: 1,
+        },
+      ],
+    },
+    manager: {
+      dot: "#c4b5fd",
+      statusText: "Сброс на 4-м шаге · Resume 30м",
+      rows: [
+        { k: "Адрес", v: "пр. Просвещения, д. 62, кв. 210" },
+        { k: "Услуга", v: "Домашний интернет" },
+        { k: "Тариф", v: "Хочу СкайНэт 400 (предварительно)" },
+        { k: "Роутер", v: "Сомнение по цене 3 500 ₽ (аренды/рассрочки нет)", tone: "warn" },
+        { k: "Контакт", v: "+7 (952) 319-88-40 · слот не выбран", tone: "muted" },
+        { k: "Комментарий", v: "Чекпоинт 30 мин: предложить свой роутер или старт со 100 Мбит/с" },
+      ],
+      summary:
+        "Клиент задумался из-за разовой покупки роутера за 3 500 ₽ (в SkyNet нет аренды роутеров). Перезвоните в течение 30 мин: предложите бесплатную настройку своего роутера (в т.ч. удалённую позже) или старт на 100 Мбит/с за 325 ₽/мес.",
+      cta: { tone: "primary", label: "Перезвонить с оффером", doneLabel: "Перезвон назначен ✓" },
+    },
+  },
+  {
+    id: "escalation",
+    key: "4",
+    shortLabel: "Эскалация",
+    boardTitle: "Эскалация в техподдержку",
+    boardDesc: "Конфликт по повторной аварии — быстрый входной роутер переводит инженеру за 1 реплику.",
+    boardDot: "#fb7185",
+    meta: "+7 (904) 611-05-77 · 00:58",
+    headline: "Обращение SUP-2026-0018 — передано дежурному инженеру",
+    orbMode: "danger",
+    messages: [
+      {
+        who: "agent",
+        time: "00:05",
+        text: "Здравствуйте, меня зовут Марина, консультант компании СкайНэт. Чем могу вам помочь?",
+      },
+      {
+        who: "client",
+        time: "00:18",
+        isTense: true,
+        text: "Второй день вечером пропадает интернет на Будапештской, 19! Роутер уже перезагружал, соедините с человеком!",
+      },
+      {
+        who: "agent",
+        time: "00:34",
+        text: "Хорошо, чтобы не терять время, сразу передала ваше обращение SUP-2026-0018 в службу техподдержки с полным описанием — профильный специалист свяжется в ближайшее время.",
+      },
+      { who: "client", time: "00:46", isTense: true, text: "Хорошо, жду звонка." },
+      { who: "system", tone: "danger", text: "Обращение SUP-2026-0018 передано в техподдержку" },
+    ],
+    flags: [
+      { status: "done", note: "Техподдержка" },
+      { status: "done", note: "ул. Будапештская, 19" },
+      { status: "escalated", note: "Запрос специалиста" },
+      { status: "pending", note: "Передано" },
+      { status: "pending", note: "Передано" },
+    ],
+    tariffs: {
+      mode: "notice",
+      text: "Подбор тарифа отключён — обращение действующего абонента по обрывам связи.",
+    },
+    manager: {
+      dot: "#fda4af",
+      statusText: "Срочный перехват · SUP-2026-0018",
+      rows: [
+        { k: "Адрес", v: "ул. Будапештская, д. 19" },
+        { k: "Услуга", v: "Техподдержка · вечерние обрывы", tone: "danger" },
+        { k: "Тариф", v: "Не применимо", tone: "muted" },
+        { k: "Роутер", v: "Клиент уже перезагружал" },
+        { k: "Контакт", v: "+7 (904) 611-05-77 · приоритет", tone: "danger" },
+        { k: "Комментарий", v: "Раздражение из-за повторного сбоя" },
+      ],
+      summary:
+        "Входной роутер без DTMF распознал проблему за 1 реплику и не просил повторно перезагружать роутер. Проверьте домовой свич на Будапештской, 19.",
+      cta: { tone: "danger", label: "Перехватить звонок", doneLabel: "Звонок перехвачен ✓" },
+    },
+  },
+  {
+    id: "no_coverage",
+    key: "5",
+    shortLabel: "Нет покрытия",
+    boardTitle: "Неподтверждённый адрес",
+    boardDesc: "Адрес не подтверждён в реестре — без ложных обещаний оформляется запрос CHK-2026-0009.",
+    boardDot: "#98a0b3",
+    meta: "+7 (921) 880-14-55 · 01:05",
+    headline: "Адрес не подтверждён — оформлен запрос CHK-2026-0009",
+    orbMode: "calm_warn",
+    messages: [
+      {
+        who: "agent",
+        time: "00:05",
+        text: "Здравствуйте, меня зовут Марина, консультант СкайНэт. Назовите адрес подключения, проверю ваш дом.",
+      },
+      { who: "client", time: "00:18", text: "Красное Село, улица Свободы, 18." },
+      {
+        who: "agent",
+        time: "00:32",
+        text: "По этому адресу в базе пока нет сведений, поэтому подключение сразу подтвердить не могу. Оформить запрос на проверку технической возможности?",
+      },
+      { who: "client", time: "01:01", text: "Да, оформите, меня зовут Олег, +79218801455." },
+      {
+        who: "agent",
+        time: "01:05",
+        text: "Оформила запрос на проверку адреса CHK-2026-0009. Подключение пока не подтверждено — специалисты проверят возможность и свяжутся с вами.",
+      },
+      { who: "system", tone: "warn", text: "Запрос проверки CHK-2026-0009 сформирован" },
+    ],
+    flags: [
+      { status: "done", note: "Подключение" },
+      { status: "stopped", note: "Нужна проверка" },
+      { status: "pending", note: "Пропущено" },
+      { status: "pending", note: "Пропущено" },
+      { status: "done", note: "Запрос CHK-2026-0009" },
+    ],
+    tariffs: {
+      mode: "notice",
+      text: "Подключение по адресу Красное Село, ул. Свободы, д. 18 не подтверждено — тарифы не предлагаются до ответа инженеров.",
+    },
+    manager: {
+      dot: "#c4b5fd",
+      statusText: "Запрос CHK-2026-0009",
+      rows: [
+        { k: "Адрес", v: "Красное Село, ул. Свободы, д. 18", tone: "warn" },
+        { k: "Услуга", v: "Запрос на проверку техвозможности" },
+        { k: "Тариф", v: "Не подбирался (статус UNKNOWN)", tone: "muted" },
+        { k: "Роутер", v: "—", tone: "muted" },
+        { k: "Контакт", v: "Олег · +7 (921) 880-14-55" },
+        { k: "Комментарий", v: "Уточнить возможность подключения по адресу" },
+      ],
+      summary:
+        "Реестр покрытия вернул UNKNOWN. Марина не подтверждала подключение и не называла выдуманных сроков, а честно оформила CHK-2026-0009.",
+      cta: { tone: "primary", label: "Передать инженерам", doneLabel: "Передано ✓" },
+    },
+  },
+  {
+    id: "tech_error",
+    key: "6",
+    shortLabel: "Плохая связь",
+    boardTitle: "Шум и защита от угадывания",
+    boardDesc: "Низкая разборчивость речи — автостоп без угадывания адреса и чекпоинт на 30 минут.",
+    boardDot: "#a78bfa",
+    meta: "+7 (981) 205-71-90 · 00:44",
+    headline: "Помехи на линии — адрес не угадывается, чекпоинт сохранён",
+    orbMode: "calm_warn",
+    messages: [
+      {
+        who: "agent",
+        time: "00:04",
+        text: "Здравствуйте, меня зовут Марина, консультант СкайНэт. Назовите, пожалуйста, адрес подключения.",
+      },
+      { who: "client", time: "00:12", text: "Алло, я в метро захожу… улица Сав… [шум]… подключить…" },
+      {
+        who: "agent",
+        time: "00:22",
+        text: "Плохо слышно из-за шума на линии. Не буду угадывать адрес — могу перезвонить через 15 минут или вы назовёте адрес чуть тише?",
+      },
+      { who: "client", time: "00:36", text: "Лучше перезвоните через 15 минут." },
+      { who: "system", tone: "warn", text: "Silero VAD / STT: низкая разборчивость · Без галлюцинаций" },
+    ],
+    flags: [
+      { status: "done", note: "Подключение" },
+      { status: "stopped", note: "Шум на линии" },
+      { status: "pending", note: "Отложено" },
+      { status: "pending", note: "Отложено" },
+      { status: "done", note: "Чекпоинт 30 мин" },
+    ],
+    tariffs: {
+      mode: "notice",
+      text: "Подбор на паузе — адрес не подтверждён из-за шума на линии.",
+    },
+    manager: {
+      dot: "#c4b5fd",
+      statusText: "Нужен перезвон",
+      rows: [
+        { k: "Адрес", v: "Фрагмент «улица Сав…» (не подтверждён)", tone: "warn" },
+        { k: "Услуга", v: "Новое подключение" },
+        { k: "Тариф", v: "На паузе", tone: "muted" },
+        { k: "Роутер", v: "—", tone: "muted" },
+        { k: "Контакт", v: "+7 (981) 205-71-90 · через 15 мин" },
+        { k: "Комментарий", v: "Звонил из метро, плохая слышимость" },
+      ],
+      summary:
+        "При шуме агент не записывает додуманный адрес. Сессия сохранена для 30-минутного Session Resume при перезвоне.",
+      cta: { tone: "primary", label: "Поставить перезвон", doneLabel: "Запланировано ✓" },
+    },
+  },
+  {
+    id: "idle",
+    key: "7",
+    shortLabel: "Ожидание",
+    boardTitle: "Ожидание звонка",
+    boardDesc: "Дежурный режим до поступления вызова.",
+    boardDot: "#64748b",
+    meta: "Линия SkyNet · PCM16 16 кГц · 00:00",
+    headline: "Марина свободна и ждёт звонок",
+    orbMode: "idle",
+    messages: [],
+    flags: [
+      { status: "pending", note: "" },
+      { status: "pending", note: "" },
+      { status: "pending", note: "" },
+      { status: "pending", note: "" },
+      { status: "pending", note: "" },
+    ],
+    tariffs: {
+      mode: "notice",
+      text: "Подходящие тарифы SkyNet появятся здесь по ходу живого диалога.",
+    },
+    manager: {
+      dot: "#98a0b3",
+      statusText: "Нет активного звонка",
+      rows: [
+        { k: "Адрес", v: "—", tone: "muted" },
+        { k: "Услуга", v: "—", tone: "muted" },
+        { k: "Тариф", v: "—", tone: "muted" },
+        { k: "Роутер", v: "—", tone: "muted" },
+        { k: "Контакт", v: "—", tone: "muted" },
+        { k: "Комментарий", v: "—", tone: "muted" },
+      ],
+      summary:
+        "Нажмите «Позвонить Марине», чтобы начать живой голосовой разговор через микрофон или текст.",
+      cta: { tone: "primary", label: "Позвонить Марине", startLiveCall: true },
+    },
+  },
+];
+
+export function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fmtElapsed(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const mm = String(Math.floor(s / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+function formatRub(val) {
+  if (val === null || val === undefined || val === "") return "—";
+  return `${Number(val).toLocaleString("ru-RU")} ₽`;
+}
+
+function formatAddress(a) {
+  if (!a) return "";
+  if (a.normalized_label) return a.normalized_label;
+  const parts = [];
+  if (a.city && a.city !== "Санкт-Петербург") parts.push(a.city);
+  if (a.street) parts.push(a.street);
+  if (a.house) parts.push(`д. ${a.house}`);
+  if (a.corpus) parts.push(`корп. ${a.corpus}`);
+  if (a.building) parts.push(`стр. ${a.building}`);
+  if (a.literal) parts.push(`лит. ${a.literal}`);
+  return parts.join(", ");
+}
+
+function hasAnyNeeds(n) {
+  if (!n) return false;
+  return Boolean(
+    n.people_count ||
+      n.rooms_count ||
+      n.simultaneous_calls ||
+      n.work_from_home ||
+      n.gaming_or_4k ||
+      n.needs_tv ||
+      n.needs_external_ip ||
+      n.stay_months ||
+      n.budget_post_promo_max_rub ||
+      n.requested_tariff_id ||
+      n.has_own_router !== null && n.has_own_router !== undefined
+  );
+}
+
+function summarizeNeedsNote(n) {
+  if (!n) return "";
+  const parts = [];
+  if (n.people_count) parts.push(`${n.people_count} чел.`);
+  if (n.rooms_count) parts.push(`${n.rooms_count} комн.`);
+  if (n.simultaneous_calls && n.simultaneous_calls >= 2) parts.push(`${n.simultaneous_calls} созвона`);
+  else if (n.work_from_home) parts.push("удалёнка");
+  if (n.gaming_or_4k) parts.push("4K/игры");
+  if (n.budget_post_promo_max_rub) parts.push(`≤ ${n.budget_post_promo_max_rub} ₽`);
+  else if (n.stay_months) parts.push(`на ${n.stay_months} мес.`);
+  if (n.needs_external_ip) parts.push("белый IP");
+  return parts.slice(0, 3).join(" · ") || "Параметры собраны";
+}
+
+function tariffToBars(t) {
+  if (t.fit_verdict === "UNAVAILABLE") return 1;
+  if (t.fit_verdict === "OVER_BUDGET" || t.fit_verdict === "UNDERPOWERED") return 2;
+  if (t.fit_verdict === "TIGHT_FIT") return 3;
+  if (t.score_pct >= 84 || t.fit_verdict === "IDEAL") return 5;
+  if (t.score_pct >= 68 || t.fit_verdict === "GOOD_WITH_HEADROOM") return 4;
+  if (t.score_pct >= 50) return 3;
+  return 2;
+}
+
+function formatTariffPriceLine(t) {
+  const p = t.price || {};
+  const abon =
+    p.post_promo_365d_monthly_rub ||
+    p.post_promo_180d_monthly_rub ||
+    p.post_promo_90d_monthly_rub ||
+    p.post_promo_monthly_rub;
+  if (t.is_promo && p.promo_monthly_rub !== null && p.promo_monthly_rub !== undefined) {
+    return `${t.speed_mbps} Мбит/с · ${p.promo_monthly_rub} ₽ → ${abon} ₽ аб.`;
+  }
+  return `${t.speed_mbps} Мбит/с · ${p.post_promo_monthly_rub} ₽ (от ${abon} ₽ аб.)`;
+}
+
+function computeHeadline({ connected, dropped, ticket, consultState, voiceMode }) {
+  if (!connected && !ticket && !dropped && !consultState) {
+    return "Марина готова к голосовому звонку";
+  }
+  if (dropped) {
+    return "Обрыв связи — чекпоинт сохранён на 30 минут";
+  }
+  if (ticket) {
+    if (ticket.ticket_type === "ORDER") return `Заявка ${ticket.ticket_id} оформлена`;
+    if (ticket.ticket_type === "ADDRESS_CHECK") return `Запрос проверки ${ticket.ticket_id} оформлен`;
+    if (ticket.ticket_type === "PLANNED_LEAD") return `Обращение ${ticket.ticket_id} по планируемому дому`;
+    return `Обращение ${ticket.ticket_id} передано специалисту`;
+  }
+  const st = consultState || {};
+  if (st.intent === "TECH_SUPPORT") return "Передача обращения в техподдержку";
+  if (st.intent === "BILLING") return "Передача вопроса по оплате в биллинг";
+  if (st.intent === "B2B" || st.coverage?.status === "B2B_ONLY") return "Адрес только для юридических лиц (B2B)";
+  if (st.coverage?.status === "UNKNOWN") return "Адрес не подтверждён — оформляем запрос на проверку";
+  if (st.coverage?.status === "PLANNED") return "Дом в плане подключения — фиксируем контакт";
+  if (st.node === "CONFIRM_AND_SLOT") return "Согласует слот мастера и данные заявки";
+  if (st.recommendations?.top_tariffs?.length) return "Подбирает тариф с честной ценой после акции";
+  if (st.node === "NEEDS_DISCOVERY") return "Выявляет задачи и нагрузку семьи";
+  if (st.node === "ADDRESS_CHECK") return "Проверяет адрес в реестре SkyNet";
+  if (voiceMode === "speaking") return "Марина консультирует абонента";
+  if (connected) return "Живой голосовой звонок — уточняем запрос";
+  return "Звонок завершён";
+}
+
+function computeFlags(consultState, ticket, dropped, connected, messages) {
+  const st = consultState || {};
+  const cov = st.coverage;
+  const n = st.needs || {};
+  const of = st.order_fields || {};
+  const rec = st.recommendations;
+  const nonConn = ["TECH_SUPPORT", "BILLING"].includes(st.intent);
+  const nonReadyCov = cov && ["UNKNOWN", "PLANNED", "B2B_ONLY"].includes(cov.status);
+
+  // 1. Приветствие и цель
+  let f0 = { status: "pending", note: "" };
+  if (st.intent === "NEW_CONNECTION") f0 = { status: "done", note: "Подключение" };
+  else if (st.intent === "TECH_SUPPORT") f0 = { status: "done", note: "Техподдержка" };
+  else if (st.intent === "BILLING") f0 = { status: "done", note: "Оплата / ЛК" };
+  else if (st.intent === "B2B") f0 = { status: "done", note: "Для бизнеса" };
+  else if (connected || messages.length > 0) f0 = { status: "active", note: "На линии" };
+
+  // 2. Проверка адреса
+  let f1 = { status: "pending", note: connected ? "Ожидает" : "" };
+  if (cov && st.address?.street && st.address?.house) {
+    if (cov.status === "READY") {
+      const note = cov.promo_eligible
+        ? `${String(cov.tech || "ethernet").toUpperCase()} · до ${cov.max_mbps} Мбит`
+        : "Подключён · без промо";
+      f1 = { status: "done", note };
+    } else if (cov.status === "UNKNOWN") {
+      f1 = { status: "stopped", note: "Нужна проверка" };
+    } else if (cov.status === "PLANNED") {
+      f1 = { status: "stopped", note: "В плане УК" };
+    } else if (cov.status === "B2B_ONLY") {
+      f1 = { status: "stopped", note: "Только B2B" };
+    }
+  } else if (nonConn) {
+    f1 = st.address?.street
+      ? { status: "done", note: st.address.street }
+      : { status: "pending", note: "Передано" };
+  } else if (st.address?.street && !st.address?.house) {
+    f1 = { status: "active", note: "Уточняем дом" };
+  } else if (st.node === "ADDRESS_CHECK") {
+    f1 = { status: "active", note: "Запрос адреса" };
+  }
+
+  // 3. Нагрузка и устройства
+  let f2 = { status: "pending", note: connected ? "Ожидает" : "" };
+  if (nonConn) {
+    f2 = { status: "escalated", note: "Запрос специалиста" };
+  } else if (nonReadyCov) {
+    f2 = { status: "pending", note: "Пропущено" };
+  } else if (hasAnyNeeds(n)) {
+    const note = summarizeNeedsNote(n);
+    const done = Boolean(rec || st.node === "RECOMMEND_COMPARE" || st.node === "REFINE_AND_OBJECTIONS" || st.node === "CONFIRM_AND_SLOT" || ticket);
+    f2 = { status: done ? "done" : "active", note };
+  } else if (st.node === "NEEDS_DISCOVERY") {
+    f2 = { status: "active", note: "Сбор задач" };
+  }
+
+  // 4. Тариф и роутер
+  let f3 = { status: "pending", note: connected ? "Ожидает" : "" };
+  if (nonConn) {
+    f3 = { status: "pending", note: "Передано" };
+  } else if (nonReadyCov) {
+    f3 = { status: "pending", note: "Пропущено" };
+  } else if (rec?.top_tariffs?.length) {
+    const chosenId = of.selected_tariff_id || rec.top_tariffs[0].tariff_id;
+    const pool = rec.all_scored_tariffs?.length ? rec.all_scored_tariffs : rec.top_tariffs;
+    const chosen = pool.find((x) => x.tariff_id === chosenId) || rec.top_tariffs[0];
+    const routerPart =
+      n.has_own_router === true
+        ? n.router_gigabit === false
+          ? "старый роутер"
+          : "свой роутер"
+        : n.has_own_router === false
+        ? "+ роутер"
+        : rec.equipment?.some((e) => e.needed === "RECOMMENDED")
+        ? "+ оборуд."
+        : "";
+    const note = [ `${chosen.speed_mbps} Мбит`, routerPart ].filter(Boolean).join(" · ");
+    if (dropped) f3 = { status: "stopped", note };
+    else if (st.conditions_confirmed || ticket) f3 = { status: "done", note };
+    else f3 = { status: "active", note };
+  }
+
+  // 5. Время визита мастера
+  let f4 = { status: "pending", note: connected ? "Выбор слота" : "" };
+  if (ticket) {
+    const slot = [of.work_date, of.work_time].filter(Boolean).join(" ");
+    f4 = { status: "done", note: slot || ticket.ticket_id };
+  } else if (dropped && rec) {
+    f4 = { status: "pending", note: "Чекпоинт 30 мин" };
+  } else if (st.node === "CONFIRM_AND_SLOT") {
+    const slot = [of.work_date, of.work_time].filter(Boolean).join(" ");
+    f4 = {
+      status: "active",
+      note: slot || (nonReadyCov ? "Контакты проверки" : "Выбор слота"),
+    };
+  }
+
+  return [f0, f1, f2, f3, f4];
+}
+
+function computeTariffs(consultState, ticket) {
+  const st = consultState || {};
+  const rec = st.recommendations;
+  if (rec?.all_scored_tariffs?.length || rec?.top_tariffs?.length) {
+    const selectedId = st.order_fields?.selected_tariff_id;
+    const ordered = [];
+    const seen = new Set();
+    const pushUnique = (item) => {
+      if (item && !seen.has(item.tariff_id)) {
+        seen.add(item.tariff_id);
+        ordered.push(item);
+      }
+    };
+    const pool = rec.all_scored_tariffs?.length ? rec.all_scored_tariffs : rec.top_tariffs;
+    if (selectedId) {
+      pushUnique(pool.find((t) => t.tariff_id === selectedId));
+    }
+    for (const t of rec.top_tariffs || []) pushUnique(t);
+    for (const t of pool) {
+      if (ordered.length >= 3) break;
+      if (t.fit_verdict !== "UNAVAILABLE") pushUnique(t);
+    }
+    if (ordered.length === 0 && pool.length) pushUnique(pool[0]);
+
+    const items = ordered.slice(0, 3).map((t, idx) => {
+      let cue = "";
+      if (idx === 0) {
+        if (ticket?.ticket_id) cue = `Оформлен в заявке ${ticket.ticket_id}`;
+        else if (st.conditions_confirmed) cue = "Подтверждён клиентом";
+        else if (rec.requested_tariff_check && rec.requested_tariff_check.verdict_code !== "FITS_WITH_HEADROOM") {
+          cue = `Альтернатива с запасом · ${t.score_pct}%`;
+        } else if (t.human_reasons?.length) {
+          cue = `${t.score_pct}% совпадение · пост-промо учтено`;
+        } else {
+          cue = `${t.score_pct}% совпадение`;
+        }
+      }
+      return {
+        name: t.name,
+        price: formatTariffPriceLine(t),
+        bars: tariffToBars(t),
+        cue,
+      };
+    });
+    return { mode: "ranked", items };
+  }
+
+  if (st.intent === "TECH_SUPPORT" || st.intent === "BILLING") {
+    return { mode: "notice", text: "Подбор тарифа отключён — обращение передаётся в профильный отдел." };
+  }
+  if (st.coverage?.status === "UNKNOWN") {
+    return {
+      mode: "notice",
+      text: `По адресу ${formatAddress(st.address) || "клиента"} нет сведений — прежние тарифы сброшены, оформляем запрос на проверку.`,
+    };
+  }
+  if (st.coverage?.status === "PLANNED") {
+    return { mode: "notice", text: "Дом в стадии подключения — фиксируем контакт для звонка после запуска." };
+  }
+  if (st.coverage?.status === "B2B_ONLY") {
+    return { mode: "notice", text: "В здании подключаются только юридические лица — нужен другой домашний адрес или Б2Б-менеджер." };
+  }
+  return {
+    mode: "notice",
+    text: "Подходящие тарифы SkyNet с ценой сейчас и после акции появятся после проверки адреса и задач.",
+  };
+}
+
+function computeManager(liveCtx, flags) {
+  const { connected, dropped, consultState, ticket, audit, lastCallAnalysis } = liveCtx;
+  const st = consultState || {};
+  const of = st.order_fields || {};
+  const cov = st.coverage;
+  const addrStr = formatAddress(st.address);
+  const floorFlat = [of.floor ?? st.address?.floor ? `эт. ${of.floor ?? st.address?.floor}` : "", of.flat || st.address?.flat ? `кв. ${of.flat || st.address?.flat}` : ""]
+    .filter(Boolean)
+    .join(", ");
+  const fullAddr = [addrStr, floorFlat].filter(Boolean).join(", ") || (connected ? "Уточняется…" : "—");
+
+  let serviceText = "Домашний интернет";
+  if (st.intent === "TECH_SUPPORT") serviceText = "Техподдержка (входной роутер)";
+  else if (st.intent === "BILLING") serviceText = "Оплата и расчёты (входной роутер)";
+  else if (st.intent === "B2B" || cov?.status === "B2B_ONLY") serviceText = "B2B / корпоративное подключение";
+  else if (cov?.status === "UNKNOWN") serviceText = "Запрос на проверку адреса";
+  else if (cov?.status === "PLANNED") serviceText = "Лист ожидания запуска дома";
+  else if (!connected && !addrStr && !ticket) serviceText = "—";
+
+  let tariffText = "—";
+  if (of.selected_tariff_id && st.recommendations) {
+    const pool = st.recommendations.all_scored_tariffs?.length
+      ? st.recommendations.all_scored_tariffs
+      : st.recommendations.top_tariffs;
+    const chosen = (pool || []).find((x) => x.tariff_id === of.selected_tariff_id);
+    if (chosen) {
+      const due = of.total_due_on_connect_rub !== null && of.total_due_on_connect_rub !== undefined
+        ? ` · взнос ${formatRub(of.total_due_on_connect_rub)}`
+        : "";
+      tariffText = `${chosen.name}${due}`;
+    }
+  } else if (cov?.status === "UNKNOWN") {
+    tariffText = "Не подтверждено (проверка)";
+  }
+
+  let routerText = "—";
+  const recEq = (st.recommendations?.equipment || []).filter((e) => e.needed === "RECOMMENDED");
+  if (of.selected_device_ids?.length && st.recommendations?.equipment) {
+    const names = of.selected_device_ids
+      .map((id) => st.recommendations.equipment.find((e) => e.device_id === id))
+      .filter(Boolean)
+      .map((e) => `${e.model_name.replace(/^Роутер\s+|^Mesh-система\s+/i, "")} · ${formatRub(e.price_rub)}`);
+    if (names.length) routerText = names.join("; ");
+  } else if (st.needs?.has_own_router === true) {
+    routerText = st.needs.router_gigabit === false ? "Свой старый (до 100 Мбит)" : "Свой гигабитный";
+  } else if (recEq.length) {
+    routerText = `${recEq[0].model_name} · ${formatRub(recEq[0].price_rub)}`;
+  }
+
+  const nameStr = [of.first_name, of.last_name].filter(Boolean).join(" ").trim();
+  const slotStr = [of.work_date, of.work_time].filter(Boolean).join(" ");
+  const contactStr = [nameStr, of.phone || liveCtx.callerId, slotStr].filter(Boolean).join(" · ") || "—";
+
+  const commentParts = [];
+  if (of.comment_for_installer) commentParts.push(of.comment_for_installer);
+  if (of.post_promo_summary) commentParts.push(of.post_promo_summary);
+  const commentStr = commentParts.join(" · ") || (connected ? "Собирается по ходу диалога…" : "—");
+
+  const doneCount = flags.filter((f) => f.status === "done").length;
+  let dot = "#98a0b3";
+  let statusText = "Нет активного звонка";
+  if (dropped) {
+    dot = "#c4b5fd";
+    statusText = "Чекпоинт сохранён (30 мин)";
+  } else if (ticket) {
+    const isErr = ticket.ticket_type === "TECH_SUPPORT" || ticket.ticket_type === "BILLING";
+    dot = isErr ? "#fda4af" : ticket.ticket_type === "ORDER" ? "#5eead4" : "#c4b5fd";
+    statusText = `${ticket.ticket_type === "ORDER" ? "Готово к CRM" : "Зафиксировано"} · ${ticket.ticket_id}`;
+  } else if (connected) {
+    dot = "#38bdf8";
+    statusText = `Собрано ${doneCount} из ${flags.length}`;
+  }
+
+  let summary = "Нажмите «Позвонить Марине», чтобы начать живой разговор через микрофон или текст.";
+  if (dropped) {
+    summary = "Связь прервана, состояние диалога сохранено в SQLite на 30 минут. Нажмите «Перезвонить», чтобы Марина продолжила с места остановки.";
+  } else if (audit) {
+    const criticalNote = audit.passed_all_critical ? "критичных замечаний нет" : "есть замечания";
+    const audioNote = lastCallAnalysis?.verdict_ru ? ` ${lastCallAnalysis.verdict_ru}` : "";
+    summary = `Аудит ${audit.score}/100 (${criticalNote}). ${ticket?.payment_reminder || audit.summary_ru}${audioNote}`;
+  } else if (lastCallAnalysis?.verdict_ru && !connected) {
+    summary = `Анализ звонка (${lastCallAnalysis.call_id}): ${lastCallAnalysis.verdict_ru}`;
+  } else if (ticket) {
+    summary = ticket.payment_reminder || "Заявка сохранена в SQLite и готова к передаче специалисту.";
+  } else if (st.recommendations?.requested_tariff_check) {
+    summary = st.recommendations.requested_tariff_check.spoken_explanation;
+  } else if (st.recommendations?.router_warning) {
+    summary = st.recommendations.router_warning;
+  } else if (cov?.note) {
+    summary = cov.note;
+  } else if (connected) {
+    summary = "Марина ведёт живой диалог: проверяет дом в базе из 27 580 адресов, подбирает скорость с запасом и фиксирует заявку.";
+  }
+
+  let cta = { tone: "primary", label: "Позвонить Марине", action: "start_call" };
+  if (dropped) {
+    cta = { tone: "primary", label: "Перезвонить (Resume 30м)", action: "resume_call" };
+  } else if (ticket) {
+    if (ticket.ticket_type === "TECH_SUPPORT" || ticket.ticket_type === "BILLING") {
+      cta = { tone: "danger", label: "Перехватить обращение", doneLabel: "Перехвачено ✓", action: "toggle_crm" };
+    } else {
+      cta = { tone: "primary", label: "Передать в CRM", doneLabel: "Передано в CRM ✓", action: "toggle_crm" };
+    }
+  } else if (connected) {
+    cta = { tone: "primary", label: "Завершить звонок", action: "end_call" };
+  }
+
+  return {
+    dot,
+    statusText,
+    rows: [
+      { k: "Адрес", v: fullAddr, tone: cov?.status === "UNKNOWN" ? "warn" : (!addrStr && !connected ? "muted" : undefined) },
+      { k: "Услуга", v: serviceText, tone: st.intent === "TECH_SUPPORT" ? "danger" : (!connected && !addrStr ? "muted" : undefined) },
+      { k: "Тариф", v: tariffText, tone: tariffText === "—" ? "muted" : undefined },
+      { k: "Роутер", v: routerText, tone: routerText === "—" ? "muted" : (st.needs?.router_gigabit === false ? "warn" : undefined) },
+      { k: "Контакт", v: contactStr, tone: contactStr === "—" ? "muted" : undefined },
+      { k: "Комментарий", v: commentStr, tone: commentStr === "—" ? "muted" : undefined },
+    ],
+    summary,
+    cta,
+  };
+}
+
+export function buildLiveSnapshot(liveCtx) {
+  const {
+    connected = false,
+    voiceMode = "idle",
+    callerId = "",
+    elapsedSec = 0,
+    health = null,
+    messages = [],
+    consultState = null,
+    ticket = null,
+    dropped = false,
+    lastCallAnalysis = null,
+  } = liveCtx || {};
+
+  let orbMode = "idle";
+  if (!connected && !ticket && !dropped && messages.length === 0) {
+    orbMode = "idle";
+  } else if (ticket?.ticket_type === "ORDER") {
+    orbMode = "success";
+  } else if (
+    consultState?.intent === "TECH_SUPPORT" ||
+    consultState?.intent === "BILLING" ||
+    ticket?.ticket_type === "TECH_SUPPORT" ||
+    ticket?.ticket_type === "BILLING"
+  ) {
+    orbMode = "danger";
+  } else if (
+    dropped ||
+    ["UNKNOWN", "PLANNED", "B2B_ONLY"].includes(consultState?.coverage?.status)
+  ) {
+    orbMode = "calm_warn";
+  } else {
+    orbMode = "voice";
+  }
+
+  const techParts = [];
+  if (health?.tts_configured) techParts.push("ElevenLabs");
+  if (health?.stt_local_available) techParts.push("GigaAM-v3 ONNX");
+  else if (health?.stt_provider === "local" && !health?.stt_error) techParts.push("STT загрузка…");
+  if (health?.coverage_public_records > 0) {
+    techParts.push(`${Number(health.coverage_public_records).toLocaleString("ru-RU")} домов`);
+  }
+  techParts.push(health?.llm_configured ? (health.llm_model || "LLM") : "Offline NLU");
+
+  const metaLeft = `${callerId || "Линия SkyNet"} · ${fmtElapsed(elapsedSec)}`;
+  const meta = techParts.length ? `${metaLeft} · ${techParts.join(" · ")}` : metaLeft;
+
+  const flags = computeFlags(consultState, ticket, dropped, connected, messages);
+  const tariffs = computeTariffs(consultState, ticket);
+  const manager = computeManager({ ...liveCtx, lastCallAnalysis }, flags);
+
+  return {
+    id: "live",
+    headline: computeHeadline({ connected, dropped, ticket, consultState, voiceMode }),
+    meta,
+    orbMode,
+    messages,
+    flags,
+    tariffs,
+    manager,
+  };
+}

@@ -31,3 +31,7 @@ data/runtime/
 *.sqlite3-wal
 *.sqlite3-shm
 models/
+
+# Voice A/B tuning audio
+docs/voice-ab/*.mp3
+docs/voice-ab/*.wav

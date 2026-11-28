@@ -26,6 +26,7 @@ def test_full_scenario_1_and_auditor_100(tmp_path):
             r1 = await engine.process_turn(
                 "s1",
                 "Здравствуйте! Хотим интернет на Комендантском проспекте, дом 17 корпус 1. Работаем из дома вдвоём, одновременные созвоны.",
+                deliver_immediately=True,
             )
             assert r1.state.address.status == BuildingStatus.READY
             assert r1.state.recommendations is not None
@@ -35,13 +36,15 @@ def test_full_scenario_1_and_auditor_100(tmp_path):
             r2 = await engine.process_turn(
                 "s1",
                 "А когда акция закончится, сколько мы будем платить? Хотим после акции до 800 рублей в месяц.",
+                deliver_immediately=True,
             )
             assert r2.state.recommendations is not None
             assert r2.state.recommendations.top_tariffs[0].tariff_id == "hochu_100"
 
             r3 = await engine.process_turn(
                 "s1",
-                "Хорошо, подходит за 700 по абонементу, оформляйте! Завтра днём, меня зовут Анна Иванова.",
+                "Хорошо, подходит за 700 по абонементу, оформляйте! Завтра днём, меня зовут Анна Иванова, телефон +79991112233.",
+                deliver_immediately=True,
             )
             assert r3.should_end_call is True
             assert r3.ticket is not None
@@ -65,6 +68,7 @@ def test_full_scenario_2_corpus_switch_and_session_resume(tmp_path):
             r1 = await engine.process_turn(
                 "s2-a",
                 "Хотим интернет на Парашютную улицу, дом восемнадцать корпус один, работаем из дома вдвоём.",
+                deliver_immediately=True,
             )
             assert r1.state.address.verified is True
             await engine.simulate_drop("s2-a")
@@ -75,16 +79,24 @@ def test_full_scenario_2_corpus_switch_and_session_resume(tmp_path):
             assert resumed.resumed_from_checkpoint is True
             assert "Парашютная" in resumed.reply_text
 
-            r_yes = await engine2.process_turn("s2-b", "Да, продолжим.")
+            r_yes = await engine2.process_turn("s2-b", "Да, продолжим.", deliver_immediately=True)
             assert r_yes.resumed_from_checkpoint is True
 
             # Corpus switch -> must reset verified & route to ADDRESS_CHECK
-            r_switch = await engine2.process_turn("s2-b", "Секунду, это я сейчас тут живу. Переезжаю во второй корпус!")
+            r_switch = await engine2.process_turn(
+                "s2-b",
+                "Секунду, это я сейчас тут живу. Переезжаю во второй корпус!",
+                deliver_immediately=True,
+            )
             assert r_switch.state.address.corpus == "2"
             assert r_switch.state.address.verified is False
             assert r_switch.state.address.status == BuildingStatus.UNKNOWN
 
-            r_fin = await engine2.process_turn("s2-b", "Да, оформляйте запрос на проверку адреса.")
+            r_fin = await engine2.process_turn(
+                "s2-b",
+                "Да, оформляйте запрос на проверку адреса, меня зовут Илья Петров, телефон +79994445566.",
+                deliver_immediately=True,
+            )
             assert r_fin.ticket is not None
             assert r_fin.ticket.ticket_type == TicketType.ADDRESS_CHECK
             assert r_fin.ticket.agreement_status == AgreementStatus.TECH_CHECK_REQUIRED
@@ -114,3 +126,496 @@ def test_auditor_catches_hallucinated_price_and_jargon(tmp_path):
     assert codes["NO_HALLUCINATED_PRICES"] is False
     assert codes["NO_TECH_JARGON_OR_CLICHES"] is False
     assert codes["POST_PROMO_DISCLOSED"] is False
+
+
+def test_address_change_after_unknown_and_decline(tmp_path):
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "addr_change.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-addr", caller_id="c-addr")
+            r1 = await engine.process_turn("s-addr", "Парашютная улица, дом 1")
+            assert r1.state.address.status == BuildingStatus.UNKNOWN
+
+            r2 = await engine.process_turn("s-addr", "Нет, не надо")
+            assert r2.ticket is None
+            assert "не буду" in r2.reply_text.casefold()
+
+            r3 = await engine.process_turn("s-addr", "У меня другой адрес.")
+            assert r3.state.address.street == ""
+            assert r3.state.coverage is None
+            assert r3.state.node.value == "ADDRESS_CHECK"
+
+            r4 = await engine.process_turn("s-addr", "Комендантский проспект 17 корпус 1")
+            assert r4.state.address.status == BuildingStatus.READY
+            assert r4.state.address.verified is True
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_live_llm_used_on_all_post_greeting_turns_and_guardrails(tmp_path):
+    from contracts.schemas import ExtractedTurn
+    from dialog.flows import is_static_phrase
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+
+    class FakeLiveExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+            self.extract_calls = 0
+            self.reply_calls = 0
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            self.extract_calls += 1
+            ext = heuristic_extract(user_text, state)
+            low = user_text.casefold()
+            if "другой адрес" in low:
+                ext.address_rejected = True
+                ext.reply = "Конечно, давайте проверим другой адрес — назовите улицу и дом."
+            elif "какой адрес" in low:
+                ext.reply = "У меня записан Комендантский проспект, дом 17, корпус 1. Всё верно?"
+            elif "роутер" in low:
+                ext.reply = "Если роутеру около пяти лет, он может не вытянуть 400 мегабит — наш гигабитный стоит 3500 рублей или техник настроит ваш бесплатно."
+            elif "плохой цены" in low:
+                ext.reply = "Возьмите тариф за 9999 рублей или WR3000."
+            return ext
+
+        async def generate_reply(self, *, user_text, state, recent_turns, grounded_context, draft_reply, avoid_opener="", last_assistant_reply=""):
+            self.reply_calls += 1
+            if "другой тест ты" in user_text.casefold():
+                return "Назови ты адрес для подключения."
+            if state.ticket_id and grounded_context.get("ticket"):
+                tid = grounded_context["ticket"]["ticket_id"]
+                return f"Всё оформила, номер заявки {tid}. Мастеру потребуется ваш паспорт и пополнение кабинета, наличные он не берёт."
+            if grounded_context.get("required_action") == "ask_contacts":
+                return "Отлично, вариант фиксирую. Назовите, пожалуйста, ваше имя и контактный телефон для заявки?"
+            if "роутер" in user_text.casefold():
+                return "Старый пятилетний роутер может урезать скорость 400 мегабит. Можете взять наш универсальный гигабитный за 3500 рублей — он останется у вас навсегда."
+            if state.recommendations and state.recommendations.top_tariffs:
+                t = state.recommendations.top_tariffs[0]
+                return (
+                    f"По вашим задачам отлично встанет «{t.name}» за {t.price.promo_monthly_rub} рублей на старте. "
+                    f"После акции стоимость составит {t.price.post_promo_monthly_rub} рублей помесячно или от {t.price.post_promo_365d_monthly_rub} рублей по абонементу. "
+                    "Роутер у вас свой или нужен от нас?"
+                )
+            if state.address.status == BuildingStatus.UNKNOWN:
+                return f"Проверила {state.address.normalized_label} — в текущей базе его пока нет. Могу передать запрос на техпроверку или посмотрим другой дом?"
+            if state.address.status == BuildingStatus.READY:
+                return f"Дом {state.address.normalized_label} подключён. Сколько человек и устройств обычно в сети?"
+            return f"Подскажите улицу и номер дома, чтобы я проверила возможность подключения."
+
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "live_llm.sqlite3")
+        ext = FakeLiveExtractor()
+        engine = MarinaDialogEngine(storage=storage, extractor=ext)
+        try:
+            start = await engine.start_session("s-llm", caller_id="c-llm")
+            assert "Марина" in start.reply_text
+
+            # 1) UNKNOWN address uses live LLM reply, not static script
+            r1 = await engine.process_turn("s-llm", "Парашютная улица, дом 1", deliver_immediately=True)
+            assert not is_static_phrase(r1.reply_text)
+            assert engine.get_context("s-llm").last_reply_source == "reply_generator"
+
+            # 2) Address reset uses 1-call fast path (no 2nd generate_reply call!)
+            prev_reply_calls = ext.reply_calls
+            r2 = await engine.process_turn("s-llm", "У меня другой адрес.", deliver_immediately=True)
+            assert r2.state.address.street == ""
+            assert ext.reply_calls == prev_reply_calls
+            assert engine.get_context("s-llm").last_reply_source == "extractor_fast_path"
+
+            # 3) READY address uses live LLM reply
+            r3 = await engine.process_turn("s-llm", "Комендантский проспект 17 корпус 1", deliver_immediately=True)
+            assert r3.state.address.status == BuildingStatus.READY
+            assert "подключён" in r3.reply_text.casefold()
+            assert not is_static_phrase(r3.reply_text)
+
+            # 4) Tariff pitch uses live LLM reply with post-promo
+            r4 = await engine.process_turn("s-llm", "Работаем вдвоём из дома на созвонах", deliver_immediately=True)
+            assert "после акции" in r4.reply_text.casefold()
+            assert r4.state.post_promo_explained is True
+
+            # 5) Follow-up router question answers via 1-call fast path WITHOUT repeating full post-promo text
+            r5 = await engine.process_turn("s-llm", "А свой роутер подойдёт? Ему 5 лет.", deliver_immediately=True)
+            assert "3500" in r5.reply_text
+            assert engine.get_context("s-llm").last_reply_source == "extractor_fast_path"
+
+            # 5b) Pure conversational question ("Какой адрес вы записали?") uses 1-call fast path
+            prev_reply_calls = ext.reply_calls
+            r5b = await engine.process_turn("s-llm", "Какой адрес вы записали?", deliver_immediately=True)
+            assert "комендантский" in r5b.reply_text.casefold()
+            assert ext.reply_calls == prev_reply_calls
+            assert engine.get_context("s-llm").last_reply_source == "extractor_fast_path"
+
+            # 6) Guardrail rejects ungrounded price / WR3000 and falls back safely
+            ctx = engine.get_context("s-llm")
+            ok_bad, reason = engine._check_grounded_reply(
+                "Возьмите Cudy WR3000 за 9999 рублей.",
+                r5.state,
+                None,
+                ctx=ctx,
+            )
+            assert ok_bad is False
+            assert reason in ("banned_model_code", "ungrounded_price")
+
+            ok_ty, reason_ty = engine._check_grounded_reply(
+                "Назови ты свой номер квартиры.",
+                r5.state,
+                None,
+                ctx=ctx,
+            )
+            assert ok_ty is False
+            assert reason_ty == "informal_ty"
+
+            # 7) Explicit submit without contacts confirms offer and asks contacts instead of creating empty ticket
+            r6 = await engine.process_turn(
+                "s-llm",
+                "Да, подходит, оформляйте!",
+                deliver_immediately=True,
+            )
+            assert r6.ticket is None
+            assert r6.state.conditions_confirmed is True
+            assert "телефон" in r6.reply_text.casefold()
+
+            # 8) Providing contacts creates ticket via live LLM reply with ticket_id + arrival memo
+            r7 = await engine.process_turn(
+                "s-llm",
+                "Анна Иванова, 5 этаж, кв 42, +79991112233, завтра днём.",
+                deliver_immediately=True,
+            )
+            assert r7.ticket is not None
+            assert r7.ticket.ticket_id in r7.reply_text
+            assert engine.get_context("s-llm").last_reply_source == "reply_generator"
+            assert r7.audit is not None and r7.audit.score == 100
+
+            # 9) Follow-up installer details update the SAME ticket without creating a duplicate!
+            r8 = await engine.process_turn(
+                "s-llm",
+                "Позвонить за час до приезда.",
+                deliver_immediately=True,
+            )
+            assert r8.ticket is not None
+            assert r8.ticket.ticket_id == r7.ticket.ticket_id
+            assert r8.ticket.order_fields.first_name == "Анна"
+            assert r8.ticket.order_fields.phone == "+79991112233"
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_connection_check_allo_and_resume_grammar_and_empty_checkpoint(tmp_path):
+    from contracts.schemas import ConsultState
+    from dialog.flows import build_resume_greeting
+
+    # Empty address resume greeting never says "по адресу вашему адресу"
+    empty_state = ConsultState(session_id="empty-res")
+    greeting = build_resume_greeting(empty_state)
+    assert "вашему адресу" not in greeting.casefold()
+
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "resume_guard.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            # Drop immediately without address or needs -> must NOT create resumable checkpoint
+            await engine.start_session("s-empty-drop", caller_id="+79990009988")
+            await engine.simulate_drop("s-empty-drop")
+            engine2 = MarinaDialogEngine(storage=storage)
+            fresh = await engine2.start_session("s-next", caller_id="+79990009988")
+            assert fresh.resumed_from_checkpoint is False
+
+            # Mid-call connection check does not mutate address or create ticket
+            r1 = await engine2.process_turn("s-next", "Комендантский проспект 17 корпус 1")
+            assert r1.state.address.verified is True
+            r_allo = await engine2.process_turn("s-next", "Алло, слышно меня?")
+            assert r_allo.ticket is None
+            assert r_allo.state.address.verified is True
+            assert "слышу" in r_allo.reply_text.casefold()
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_regression_call_undelivered_tariff_and_da_vse_verno(tmp_path):
+    """Reproduce call 20261128_192819_6bd864d2d6: suppressed tariff + fast-path leak + 'Да-да, всё верно'."""
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+
+    class BadFastPathExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            ext = heuristic_extract(user_text, state)
+            low = user_text.casefold()
+            if "фильмы иногда смотрим" in low:
+                ext.reply = "У вас двое, вы работаете из дома, и иногда смотрите фильмы. Это поможет подобрать подходящий тариф."
+            elif "всё верно" in low or "все верно" in low:
+                ext.confirm_order = True
+            return ext
+
+        async def generate_reply(self, *, user_text, state, recent_turns, grounded_context, draft_reply, avoid_opener="", last_assistant_reply=""):
+            return draft_reply
+
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "regress.sqlite3")
+        engine = MarinaDialogEngine(storage=storage, extractor=BadFastPathExtractor())
+        try:
+            await engine.start_session("s-reg", caller_id="c-reg")
+            r_addr = await engine.process_turn("s-reg", "Комендантский проспект, 31, корпус 1, квартира 56.")
+            assert r_addr.state.address.status == BuildingStatus.READY
+            engine.mark_reply_delivered("s-reg", r_addr.reply_text, 1.0)
+
+            # Needs turn generates tariff pitch, then browser overlap suppresses it before TTS
+            r_needs = await engine.process_turn(
+                "s-reg",
+                "Ну, у меня обычно два человека: я и девушка. Я дома работаю, я айтишник.",
+            )
+            ctx = engine.get_context("s-reg")
+            assert ctx is not None
+            assert ctx.pending_offer is not None and ctx.pending_offer.delivered is False
+            assert engine.rollback_unspoken_reply("s-reg", r_needs.reply_text) is True
+            assert ctx.presented_tariffs is False
+            assert r_needs.state.post_promo_explained is False
+
+            # Follow-up without new facts MUST NOT take fast path; must pitch tariff + post-promo + '?'
+            r_follow = await engine.process_turn("s-reg", "Вот. Ну, фильмы иногда смотрим.")
+            assert ctx.last_reply_source != "extractor_fast_path"
+            assert r_follow.ticket is None
+            assert "400" in r_follow.reply_text
+            assert "после акции" in r_follow.reply_text.casefold()
+            assert "?" in r_follow.reply_text
+            assert ctx.pending_offer is not None and ctx.pending_offer.delivered is False
+
+            # Even if THAT tariff reply wasn't delivered yet, "Да-да, всё верно" MUST NOT create a ticket!
+            r_verno = await engine.process_turn(
+                "s-reg",
+                "Да-да, всё верно. У меня столько людей дома, и я это делаю.",
+            )
+            assert r_verno.ticket is None
+            assert r_verno.state.conditions_confirmed is False
+            assert "400" in r_verno.reply_text
+            assert "после акции" in r_verno.reply_text.casefold()
+
+            # Once tariff reply IS delivered (heard_ratio >= 0.8), explicit submit asks contacts first
+            engine.mark_reply_delivered("s-reg", r_verno.reply_text, 0.9)
+            r_sub = await engine.process_turn("s-reg", "Хорошо, оформляйте!")
+            assert r_sub.ticket is None
+            assert r_sub.state.conditions_confirmed is True
+            engine.mark_reply_delivered("s-reg", r_sub.reply_text, 1.0)
+
+            # Contacts complete the ORDER with audit=100
+            r_done = await engine.process_turn("s-reg", "Ростислав, +79991112233", deliver_immediately=True)
+            assert r_done.ticket is not None
+            assert r_done.ticket.ticket_type == TicketType.ORDER
+            assert r_done.audit is not None and r_done.audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_explicit_submit_without_phone_asks_contacts_and_heard_ratio_gate(tmp_path):
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "contacts_gate.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-cg", caller_id="c-cg")
+            r1 = await engine.process_turn(
+                "s-cg",
+                "Комендантский проспект, 17 корпус 1, живу 1 человек, фильмы и работа.",
+            )
+            # Low heard_ratio (< 0.8) does NOT mark offer delivered -> blocks confirmation even with contacts
+            engine.mark_reply_delivered("s-cg", r1.reply_text, 0.5)
+            ctx = engine.get_context("s-cg")
+            assert ctx is not None and ctx.pending_offer is not None
+            assert ctx.pending_offer.delivered is False
+
+            r_blocked = await engine.process_turn("s-cg", "Оформляйте, пожалуйста!")
+            assert r_blocked.ticket is None
+            assert r_blocked.state.conditions_confirmed is False
+
+            # Deliver with heard_ratio >= 0.8
+            engine.mark_reply_delivered("s-cg", r_blocked.reply_text, 0.85)
+            assert ctx.pending_offer is not None and ctx.pending_offer.delivered is True
+
+            # Explicit submit with name only (no phone) -> asks for phone, does not create ticket
+            r_no_phone = await engine.process_turn(
+                "s-cg",
+                "Оформляйте, меня зовут Иван",
+                deliver_immediately=True,
+            )
+            assert r_no_phone.ticket is None
+            assert r_no_phone.state.conditions_confirmed is True
+            assert "телефон" in r_no_phone.reply_text.casefold()
+
+            r_ok = await engine.process_turn("s-cg", "+79991112233", deliver_immediately=True)
+            assert r_ok.ticket is not None
+            assert r_ok.ticket.ticket_type == TicketType.ORDER
+
+            # ADDRESS_CHECK also requires name + phone
+            await engine.start_session("s-chk", caller_id="c-chk")
+            await engine.process_turn("s-chk", "Невский проспект, дом 999", deliver_immediately=True)
+            r_chk_no_name = await engine.process_turn(
+                "s-chk",
+                "Да, оформляйте проверку, +79991112233",
+                deliver_immediately=True,
+            )
+            assert r_chk_no_name.ticket is None
+            assert r_chk_no_name.state.conditions_confirmed is True
+            assert "имя" in r_chk_no_name.reply_text.casefold()
+
+            r_chk_ok = await engine.process_turn("s-chk", "Меня зовут Елена", deliver_immediately=True)
+            assert r_chk_ok.ticket is not None
+            assert r_chk_ok.ticket.ticket_type == TicketType.ADDRESS_CHECK
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_resume_noisy_answer_reprompts_and_davay_snachala_resets(tmp_path):
+    from contracts.schemas import DialogNode
+
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "resume_noise.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-old", caller_id="+79995550000")
+            await engine.process_turn(
+                "s-old",
+                "Комендантский проспект, 17 корпус 1, работаем из дома вдвоём.",
+                deliver_immediately=True,
+            )
+            await engine.simulate_drop("s-old")
+
+            engine2 = MarinaDialogEngine(storage=storage)
+            res = await engine2.start_session("s-new", caller_id="+79995550000")
+            assert res.resumed_from_checkpoint is True
+            ctx2 = engine2.get_context("s-new")
+            assert ctx2 is not None and ctx2.awaiting_resume_confirmation is True
+
+            # Noisy/unrecognized STT -> keeps awaiting_resume_confirmation=True and reprompts
+            r_noise = await engine2.process_turn("s-new", "лопты.")
+            assert r_noise.ticket is None
+            assert ctx2.awaiting_resume_confirmation is True
+            assert r_noise.state.address.street == "Комендантский проспект"
+            assert "продолжим" in r_noise.reply_text.casefold()
+
+            # "Не-не, давай сначала." -> full clean reset & marks checkpoint completed
+            r_reset = await engine2.process_turn("s-new", "Не-не, давай сначала.", deliver_immediately=True)
+            assert ctx2.awaiting_resume_confirmation is False
+            assert r_reset.resumed_from_checkpoint is False
+            assert r_reset.state.address.street == ""
+            assert r_reset.state.coverage is None
+            assert r_reset.state.recommendations is None
+            assert r_reset.state.node == DialogNode.ADDRESS_CHECK
+
+            # Subsequent call with same caller_id does NOT resurrect old checkpoint
+            engine3 = MarinaDialogEngine(storage=storage)
+            fresh = await engine3.start_session("s-third", caller_id="+79995550000")
+            assert fresh.resumed_from_checkpoint is False
+
+            # Mid-conversation "Давайте заново" outside resume also resets cleanly
+            await engine3.process_turn("s-third", "Садовая улица, дом 129", deliver_immediately=True)
+            r_mid_reset = await engine3.process_turn("s-third", "Давайте заново", deliver_immediately=True)
+            assert r_mid_reset.state.address.street == ""
+            assert r_mid_reset.state.coverage is None
+            assert r_mid_reset.state.node == DialogNode.ADDRESS_CHECK
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_engine_snapshot_restore_and_pre_extracted(tmp_path):
+    from contracts.schemas import ExtractedTurn
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+
+    class CountingExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="", model="offline")
+            self.calls = 0
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            self.calls += 1
+            return heuristic_extract(user_text, state)
+
+    async def _run():
+        storage = SkyNetStorage(tmp_path / "snap.sqlite3")
+        ext = CountingExtractor()
+        engine = MarinaDialogEngine(storage=storage, extractor=ext)
+        try:
+            await engine.start_session("s-snap", caller_id="c-snap")
+            pre = ExtractedTurn(
+                raw_address="Комендантский проспект, 17 корпус 1",
+                people_count=2,
+                work_from_home=True,
+            )
+            r1 = await engine.process_turn("s-snap", "любой текст", pre_extracted=pre)
+            assert ext.calls == 0
+            assert r1.state.address.verified is True
+            assert r1.state.recommendations is not None
+
+            snap = engine.snapshot_session("s-snap")
+            assert snap is not None
+
+            # Mutate live session, then restore snapshot
+            await engine.process_turn("s-snap", "У меня другой адрес.")
+            assert engine.get_context("s-snap").state.address.street == ""
+
+            engine.restore_session("s-snap", snap)
+            restored_ctx = engine.get_context("s-snap")
+            assert restored_ctx is not None
+            assert restored_ctx.state.address.street == "Комендантский проспект"
+            assert restored_ctx.pending_offer is not None
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_spoken_word_budgets_and_node_scoped_extractor_prompt(tmp_path):
+    from contracts.schemas import AddressInfo, ConsultState, DialogNode
+    from dialog.prompts import EXTRACTOR_SYSTEM_PROMPT, build_extractor_system_prompt, spoken_budget_ok
+
+    assert spoken_budget_ok("Хорошо, назовите улицу и номер дома.", "default") == (True, "")
+    assert spoken_budget_ok(" ".join(["слово"] * 23), "default")[0] is False
+    assert spoken_budget_ok(" ".join(["слово"] * 40), "tariff_pitch") == (True, "")
+    assert spoken_budget_ok(" ".join(["слово"] * 41), "tariff_pitch")[0] is False
+    assert spoken_budget_ok(" ".join(["слово"] * 30), "closing") == (True, "")
+    assert spoken_budget_ok(" ".join(["слово"] * 31), "closing")[0] is False
+    assert spoken_budget_ok(" ".join(["слово"] * 18), "side") == (True, "")
+    assert spoken_budget_ok(" ".join(["слово"] * 19), "side")[0] is False
+
+    # Node-scoped extractor prompt stays compact across all dialog nodes
+    for node in DialogNode:
+        prompt = build_extractor_system_prompt(node)
+        assert len(prompt) < 3500
+        assert "reply" in prompt
+    assert len(EXTRACTOR_SYSTEM_PROMPT) < 1500
+
+    storage = SkyNetStorage(tmp_path / "budget_check.sqlite3")
+    try:
+        engine = MarinaDialogEngine(storage=storage)
+        state = ConsultState(
+            session_id="s-budget",
+            node=DialogNode.ADDRESS_CHECK,
+            address=AddressInfo(street="Садовая улица", house="129", status=BuildingStatus.READY, verified=True),
+        )
+        ok_short, _ = engine._check_grounded_reply(
+            "Садовая сто двадцать девять подключена. Сколько человек в сети?",
+            state,
+            None,
+        )
+        assert ok_short is True
+        ok_long, reason_long = engine._check_grounded_reply(
+            " ".join(["слово"] * 26),
+            state,
+            None,
+        )
+        assert ok_long is False
+        assert reason_long.startswith("over_word_budget:default:")
+    finally:
+        storage.close()

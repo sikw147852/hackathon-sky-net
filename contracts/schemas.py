@@ -323,6 +323,8 @@ class ExtractedTurn(BaseModel):
     intent: IntentType | None = None
     raw_address: str = ""
     corpus_only: str = ""
+    address_rejected: bool = False
+    connection_check: bool = False
     floor: int | None = None
     flat: str = ""
     people_count: int | None = None

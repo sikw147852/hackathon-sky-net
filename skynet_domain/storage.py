@@ -122,12 +122,52 @@ class SkyNetStorage:
         ).fetchone()
         return TicketRecord.model_validate_json(row[0]) if row else None
 
+    def update_ticket(
+        self,
+        ticket_id: str,
+        *,
+        order_fields: OrderFormFields,
+        address: AddressInfo | None = None,
+    ) -> TicketRecord | None:
+        existing = self.get_ticket(ticket_id)
+        if existing is None:
+            return None
+        upd: dict[str, object] = {"order_fields": order_fields}
+        if address is not None:
+            upd["address"] = address
+        updated = existing.model_copy(update=upd)
+        with self._conn:
+            self._conn.execute(
+                "UPDATE tickets SET payload_json=? WHERE ticket_id=?",
+                (updated.model_dump_json(), ticket_id),
+            )
+        return updated
+
     def list_tickets(self, *, limit: int = 50) -> list[TicketRecord]:
         rows = self._conn.execute(
             "SELECT payload_json FROM tickets ORDER BY seq DESC LIMIT ?",
             (max(1, min(200, int(limit))),),
         ).fetchall()
         return [TicketRecord.model_validate_json(r[0]) for r in rows]
+
+    @staticmethod
+    def _has_meaningful_progress(state: ConsultState) -> bool:
+        """Return True when checkpoint contains address, needs, or recommendations worth resuming."""
+        if state.address.street.strip() or state.recommendations is not None:
+            return True
+        n = state.needs
+        return any([
+            n.people_count is not None,
+            n.rooms_count is not None,
+            n.simultaneous_calls is not None,
+            n.work_from_home,
+            n.gaming_or_4k,
+            n.needs_tv,
+            n.needs_external_ip,
+            n.stay_months is not None,
+            n.budget_post_promo_max_rub is not None,
+            n.requested_tariff_id is not None,
+        ])
 
     def save_session_checkpoint(
         self,
@@ -136,6 +176,8 @@ class SkyNetStorage:
         now_epoch: float | None = None,
         completed: bool = False,
     ) -> None:
+        if not completed and not self._has_meaningful_progress(state):
+            return
         ts = float(now_epoch if now_epoch is not None else time.time())
         caller = state.caller_id.strip() or state.session_id
         with self._conn:
@@ -163,19 +205,33 @@ class SkyNetStorage:
         if not clean_caller:
             return None
         cutoff = float(now_epoch if now_epoch is not None else time.time()) - (ttl_minutes * 60.0)
-        row = self._conn.execute(
+        rows = self._conn.execute(
             """
             SELECT state_json FROM session_checkpoints
             WHERE caller_id=? AND completed=0 AND updated_at_epoch >= ?
-            ORDER BY updated_at_epoch DESC LIMIT 1
+            ORDER BY updated_at_epoch DESC LIMIT 5
             """,
             (clean_caller, cutoff),
-        ).fetchone()
-        return ConsultState.model_validate_json(row[0]) if row else None
+        ).fetchall()
+        for row in rows:
+            st = ConsultState.model_validate_json(row[0])
+            if self._has_meaningful_progress(st):
+                return st
+        return None
 
     def mark_session_completed(self, session_id: str) -> None:
         with self._conn:
             self._conn.execute(
                 "UPDATE session_checkpoints SET completed=1 WHERE session_id=?",
                 (session_id,),
+            )
+
+    def mark_caller_checkpoints_completed(self, caller_id: str) -> None:
+        clean_caller = caller_id.strip()
+        if not clean_caller:
+            return
+        with self._conn:
+            self._conn.execute(
+                "UPDATE session_checkpoints SET completed=1 WHERE caller_id=?",
+                (clean_caller,),
             )

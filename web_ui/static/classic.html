@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clodex × SkyNet Signal — Голосовой консультант Марина</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/static/classic.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+          <rect width="36" height="36" rx="10" fill="#2A2F34" />
+          <path d="M9 22.5C11.5 16.5 15.5 13 21 13" stroke="#0F9ED5" stroke-width="2.8" stroke-linecap="round" />
+          <path d="M13 25C15 20.5 18.5 18 23.5 18" stroke="#5BBB24" stroke-width="2.8" stroke-linecap="round" />
+          <circle cx="25.5" cy="11.5" r="3" fill="#5BBB24" />
+        </svg>
+      </div>
+      <div>
+        <div class="brand-badges">
+          <span class="brand-pill">Clodex × SkyNet Signal</span>
+          <span id="healthBadge" class="telemetry-pill">PCM16 · 16 кГц</span>
+          <span id="sttBadge" class="telemetry-pill">STT…</span>
+          <span id="llmBadge" class="telemetry-pill">NLU…</span>
+          <span id="coverageBadge" class="telemetry-pill mock">Учебные данные покрытия</span>
+        </div>
+        <h1>Марина — голосовой AI-консультант домашнего интернета</h1>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="caller-field" title="Номер звонящего для 30-минутного Session Resume">
+        <span class="caller-label">Абонент</span>
+        <input id="callerIdInput" type="text" value="" placeholder="Номер (для Resume)" aria-label="ID звонящего" />
+      </label>
+      <button id="btnNewCaller" class="btn ghost" type="button" title="Сгенерировать новый номер звонящего">Новый номер</button>
+      <button id="btnCall" class="btn primary" type="button">Позвонить Марине</button>
+      <button id="btnDrop" class="btn secondary" type="button">Обрыв → Перезвонить (30 мин)</button>
+    </div>
+  </header>
+
+  <main class="split">
+    <!-- ЛЕВАЯ ПАНЕЛЬ: КЛИЕНТ -->
+    <section class="panel client-panel" aria-label="Экран клиента">
+      <div class="panel-header">
+        <div>
+          <h2>Экран клиента</h2>
+          <p class="panel-subtitle">Живой голос 16 кГц + честное сравнение цены сейчас и после акции</p>
+        </div>
+        <div class="quick-scenarios">
+          <button class="chip" type="button" data-scen="1">Сценарий 1: Созвоны + пост-промо</button>
+          <button class="chip" type="button" data-scen="2">Сценарий 2: Смена корпуса</button>
+          <button class="chip" type="button" data-scen="3">Бонус: Роутер + свой тариф</button>
+        </div>
+      </div>
+
+      <div class="voice-strip" id="voiceStrip" data-mode="idle">
+        <div class="voice-status-block">
+          <span class="status-dot" id="voiceDot"></span>
+          <div>
+            <div class="voice-status-title" id="voiceStatusLabel">Готова к звонку</div>
+            <div class="voice-status-meta" id="voiceMeta">Нажмите «Позвонить Марине» или выберите сценарий</div>
+          </div>
+        </div>
+
+        <canvas id="voiceWave" class="voice-wave" aria-label="Визуализация аудиопотока"></canvas>
+
+        <div class="voice-actions">
+          <button id="btnMute" class="btn small ghost" type="button" disabled>Микрофон вкл</button>
+          <button id="btnBargeIn" class="btn small warn" type="button" disabled>Перебить</button>
+        </div>
+      </div>
+
+      <div id="resumeBanner" class="resume-banner hidden" role="status">
+        <span class="resume-pill">Session Resume 30 мин</span>
+        <span id="resumeBannerText">Восстановлен предыдущий контекст звонка — Марина продолжает с того же места.</span>
+      </div>
+
+      <div id="transcript" class="transcript" aria-live="polite">
+        <div class="transcript-empty">
+          Нажмите <strong>«Позвонить Марине»</strong> для голосового звонка или запустите один из сценариев ТЗ выше.
+        </div>
+      </div>
+
+      <form id="turnForm" class="turn-form">
+        <input id="turnInput" type="text" placeholder="Скажите в микрофон или введите реплику клиента..." autocomplete="off" />
+        <button id="btnSend" type="submit" class="btn primary">Отправить</button>
+      </form>
+
+      <div class="section-block">
+        <div class="section-head">
+          <h3>Подобранные тарифы SkyNet</h3>
+          <span id="bandwidthBadge" class="mini-pill hidden"></span>
+        </div>
+        <div id="tariffCheckAlert" class="alert-box hidden"></div>
+        <div id="routerWarningAlert" class="alert-box warn hidden"></div>
+        <div id="tariffCards" class="tariff-cards-grid">
+          <div class="empty-card">
+            Назовите адрес в Санкт-Петербурге или ЛО и расскажите о задачах семьи — здесь появится сравнение 1–2 подходящих вариантов (сейчас / после акции / абонемент).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ПРАВАЯ ПАНЕЛЬ: СПЕЦИАЛИСТ SKYNET LIVE CRM -->
+    <section class="panel crm-panel" aria-label="Панель специалиста SkyNet">
+      <div class="panel-header">
+        <div>
+          <h2>Панель специалиста SkyNet · Live CRM</h2>
+          <p class="panel-subtitle">Заполнение в реальном времени без сухой формы и SMS-барьера</p>
+        </div>
+        <span id="nodeBadge" class="node-badge">GREETING_ROUTER</span>
+      </div>
+
+      <ol id="nodeStepper" class="stepper" aria-label="Этапы консультации">
+        <li data-step="GREETING_ROUTER" class="active"><span>1</span>Роутер</li>
+        <li data-step="ADDRESS_CHECK"><span>2</span>Адрес</li>
+        <li data-step="NEEDS_DISCOVERY"><span>3</span>Задачи</li>
+        <li data-step="RECOMMEND_COMPARE"><span>4</span>Подбор</li>
+        <li data-step="REFINE_AND_OBJECTIONS"><span>5</span>Детали</li>
+        <li data-step="CONFIRM_AND_SLOT"><span>6</span>Заявка</li>
+      </ol>
+
+      <div class="crm-grid">
+        <div class="card" id="addressCard">
+          <div class="card-head">
+            <h3>Адрес и покрытие</h3>
+            <span id="coverageStatusBadge" class="status-badge neutral">ОЖИДАНИЕ</span>
+          </div>
+          <div id="addressBox" class="card-body muted">Ожидаем улицу, дом и корпус...</div>
+        </div>
+
+        <div class="card" id="needsCard">
+          <div class="card-head">
+            <h3>Выявленные потребности</h3>
+            <span id="postPromoFlag" class="mini-pill muted-pill">Пост-промо не озвучено</span>
+          </div>
+          <div id="needsBox" class="flags-wrap muted">Собираем вводные...</div>
+        </div>
+      </div>
+
+      <div class="card" id="scoringCard">
+        <div class="card-head">
+          <h3>Гибридный скоринг тарифов и оборудования</h3>
+          <span class="mini-pill muted-pill">Hard Filters + TCO + %</span>
+        </div>
+        <div id="scoringBars" class="bars-list muted">Ожидаем расчёт после проверки адреса...</div>
+        <div id="equipmentScoring" class="equipment-list hidden"></div>
+      </div>
+
+      <div class="card" id="orderCard">
+        <div class="card-head">
+          <h3>Карточка заявки (поля <code>/order/</code>)</h3>
+          <span id="conditionsBadge" class="mini-pill muted-pill">Ожидает подтверждения</span>
+        </div>
+        <div id="orderFieldsBox" class="order-grid muted">Поля заявки заполняются по ходу звонка...</div>
+      </div>
+
+      <div class="crm-grid">
+        <div class="card" id="ticketsCard">
+          <div class="card-head">
+            <h3>Заявки и памятка монтажника</h3>
+            <span class="mini-pill muted-pill">SQLite WAL</span>
+          </div>
+          <div id="activeTicketBox" class="hidden"></div>
+          <div id="ticketsList" class="tickets-list muted">Пока нет заявок</div>
+        </div>
+
+        <div class="card" id="auditCard">
+          <div class="card-head">
+            <h3>Post-Call Аудитор (0–100)</h3>
+            <span id="auditScorePill" class="mini-pill muted-pill">Ожидание</span>
+          </div>
+          <div id="auditBox" class="muted">Запустится автоматически после оформления заявки или завершения звонка.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/classic-app.js"></script>
+</body>
+</html>

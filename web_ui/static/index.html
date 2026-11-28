@@ -1,82 +1,1032 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Clodex · Голосовой консультант SkyNet</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <title>SkyNet AI — Голосовой агент Марина</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/static/tokens.css" />
+  <style>
+    :root {
+      --tracking-display: -0.02em;
+    }
+
+    :root,
+    [data-theme="dark"] {
+      --bg-glow:
+        radial-gradient(ellipse 75% 48% at 22% 0%, rgba(56, 189, 248, 0.095), transparent 62%),
+        radial-gradient(ellipse 55% 42% at 82% 6%, rgba(139, 92, 246, 0.08), transparent 58%);
+      --scroll-thumb: rgba(255, 255, 255, 0.16);
+    }
+
+    [data-theme="light"] {
+      --bg-glow:
+        radial-gradient(ellipse 75% 48% at 22% 0%, rgba(56, 189, 248, 0.08), transparent 62%),
+        radial-gradient(ellipse 55% 42% at 82% 6%, rgba(139, 92, 246, 0.06), transparent 58%);
+      --scroll-thumb: rgba(15, 23, 42, 0.16);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg);
+      background-image: var(--bg-glow);
+      background-repeat: no-repeat;
+      color: var(--fg);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: 1.48;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      color: inherit;
+      border: none;
+      background: none;
+      padding: 0;
+    }
+
+    :focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px var(--focus-ring);
+    }
+
+    /* ─── Sticky Minimal Nav ──────────────────────────────────────────────── */
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      height: 52px;
+      background: var(--nav-glass);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .top-nav-inner {
+      max-width: 1320px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--fg-strong);
+    }
+
+    .view-tabs {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      gap: 12px;
+    }
+
+    .view-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      min-height: 44px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--fg-muted);
+      transition: color var(--motion-fast) var(--ease-standard);
+    }
+
+    .view-tab:hover { color: var(--fg-strong); }
+
+    .view-tab[aria-selected="true"] {
+      color: var(--fg-strong);
+      font-weight: 600;
+    }
+
+    .view-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 0;
+      height: 2px;
+      background: var(--fg-strong);
+      border-radius: 2px;
+    }
+
+    .theme-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      gap: 2px;
+    }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 30px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--fg-muted);
+      transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+    }
+
+    .theme-btn[aria-pressed="true"] {
+      background: var(--surface-hover);
+      color: var(--fg-strong);
+      font-weight: 600;
+    }
+
+    /* ─── Main Container ──────────────────────────────────────────────────── */
+    .app-shell {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 16px 24px 36px;
+    }
+
+    /* ─── Scenario Bar (Feather-Light Pills) ──────────────────────────────── */
+    .scenario-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .scenario-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 34px;
+      padding: 0 13px;
+      border-radius: var(--radius-pill);
+      background: transparent;
+      border: 1px solid transparent;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--fg-muted);
+      transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+    }
+
+    .scenario-pill:hover {
+      color: var(--fg-strong);
+      background: var(--surface-hover);
+    }
+
+    .scenario-pill[aria-pressed="true"] {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--fg-strong);
+      font-weight: 600;
+      box-shadow: var(--elev-card);
+    }
+
+    .scenario-key {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      opacity: 0.6;
+    }
+
+    .live-pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-bar);
+      display: inline-block;
+    }
+
+    .scenario-pill.is-connected .live-pill-dot {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    /* ─── Call Header ─────────────────────────────────────────────────────── */
+    .call-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .call-headline {
+      font-family: var(--font-display);
+      font-size: var(--text-2xl);
+      font-weight: 600;
+      letter-spacing: var(--tracking-display);
+      line-height: 1.18;
+      color: var(--fg-strong);
+      margin: 0;
+    }
+
+    .call-meta {
+      font-size: var(--text-sm);
+      color: var(--fg-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* ─── Airy Translucent Workspace Grid ─────────────────────────────────── */
+    .bento-workspace {
+      display: grid;
+      grid-template-columns: 1.04fr 0.96fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .bento-right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .surface-card {
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-bento);
+      padding: 20px 22px;
+      box-shadow: var(--elev-card);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--fg-strong);
+      margin: 0;
+    }
+
+    .card-counter {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--fg-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ─── Left: Pinned Centered Orb + Vertically Scrollable Transcript ────── */
+    .orb-center-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 0 8px;
+      flex-shrink: 0;
+    }
+
+    #orbCanvas {
+      width: 244px;
+      height: 244px;
+      display: block;
+      cursor: pointer;
+    }
+
+    .transcript-feed {
+      height: 232px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 18px 8px 14px 2px;
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 96%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 96%, transparent 100%);
+    }
+
+    .transcript-feed::-webkit-scrollbar { width: 4px; }
+    .transcript-feed::-webkit-scrollbar-track { background: transparent; }
+    .transcript-feed::-webkit-scrollbar-thumb {
+      background: var(--scroll-thumb);
+      border-radius: 4px;
+    }
+
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 84%;
+      flex-shrink: 0;
+    }
+
+    .msg-row.agent { align-self: flex-start; }
+    .msg-row.client { align-self: flex-end; align-items: flex-end; }
+
+    .msg-meta {
+      font-size: 12px;
+      color: var(--fg-muted);
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .msg-row.agent .msg-bubble {
+      padding: 3px 0 3px 12px;
+      border-left: 2px solid var(--bubble-agent-line);
+      color: var(--bubble-agent-fg);
+      font-size: var(--text-base);
+      line-height: 1.46;
+      max-width: 56ch;
+    }
+
+    .msg-row.client .msg-bubble {
+      padding: 10px 15px;
+      border-radius: 18px;
+      border-bottom-right-radius: 6px;
+      background: var(--bubble-client-bg);
+      color: var(--bubble-client-fg);
+      font-size: var(--text-base);
+      line-height: 1.44;
+      max-width: 54ch;
+    }
+
+    .msg-row.client.is-interim .msg-bubble {
+      opacity: 0.72;
+      font-style: italic;
+    }
+
+    .msg-row.client.is-tense .msg-bubble {
+      background: var(--danger-bg);
+      color: var(--fg-strong);
+    }
+
+    .system-line {
+      text-align: center;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      padding: 6px 0;
+      color: var(--fg-muted);
+      flex-shrink: 0;
+    }
+
+    .system-line.warn { color: var(--warn); }
+    .system-line.danger { color: var(--danger); }
+    .system-line.success { color: var(--success); }
+
+    .empty-transcript {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--fg-muted);
+      font-size: var(--text-base);
+      padding: 0 18px;
+    }
+
+    /* ─── Live Voice Controls Dock (Only visible in Live mode) ────────────── */
+    .live-dock {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .live-controls-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .live-caller-input {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      color: var(--fg-strong);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      padding: 0 12px;
+      min-height: 34px;
+      width: 142px;
+    }
+
+    .live-turn-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .live-turn-input {
+      flex: 1;
+      min-width: 0;
+      min-height: 38px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--fg-strong);
+      font-family: inherit;
+      font-size: var(--text-sm);
+    }
+
+    .live-turn-input::placeholder { color: var(--fg-muted); }
+
+    /* ─── Right Top: Airy Scenario Flags (Zero Dividers, Zero Overlays) ───── */
+    .flags-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .flag-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      transition: background-color var(--motion-fast) var(--ease-standard);
+    }
+
+    .flag-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .flag-glyph {
+      width: 20px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .flag-label {
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    .flag-note {
+      font-size: var(--text-sm);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .flag-row.done .flag-glyph { color: var(--success); }
+    .flag-row.done .flag-label { color: var(--fg-muted); }
+    .flag-row.done .flag-note { color: var(--fg); font-weight: 500; }
+
+    .flag-row.active { background: var(--surface-tint); }
+    .flag-row.active .flag-glyph { color: var(--accent-text); }
+    .flag-row.active .flag-label { color: var(--fg-strong); font-weight: 600; }
+    .flag-row.active .flag-note { color: var(--accent-text); font-weight: 600; }
+
+    .flag-row.pending .flag-glyph { color: var(--fg-muted); font-weight: 500; font-size: 13px; }
+    .flag-row.pending .flag-label { color: var(--fg-muted); }
+    .flag-row.pending .flag-note { color: var(--fg-muted); opacity: 0.72; }
+
+    .flag-row.stopped { background: var(--warn-bg); }
+    .flag-row.stopped .flag-glyph { color: var(--warn); }
+    .flag-row.stopped .flag-label { color: var(--fg-strong); font-weight: 600; }
+    .flag-row.stopped .flag-note { color: var(--warn); font-weight: 600; }
+
+    .flag-row.escalated { background: var(--danger-bg); }
+    .flag-row.escalated .flag-glyph { color: var(--danger); }
+    .flag-row.escalated .flag-label { color: var(--fg-strong); font-weight: 600; }
+    .flag-row.escalated .flag-note { color: var(--danger); font-weight: 600; }
+
+    /* ─── Right Middle: Clean Tariff Fit ──────────────────────────────────── */
+    .tariff-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .tariff-row {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 13px 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+    }
+
+    .tariff-row.is-leader { padding: 14px; }
+
+    .tariff-fill-bg {
+      position: absolute;
+      inset: 0 auto 0 0;
+      pointer-events: none;
+      transition: width var(--motion-base) var(--ease-standard);
+    }
+
+    .tariff-top {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .tariff-info { min-width: 0; }
+
+    .tariff-title-line {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tariff-name {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--fg-strong);
+    }
+
+    .tariff-row:not(.is-leader) .tariff-name {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--fg);
+    }
+
+    .tariff-price {
+      font-size: var(--text-sm);
+      color: var(--fg-muted);
+    }
+
+    .tariff-cue {
+      font-size: var(--text-xs);
+      color: var(--fg-muted);
+      font-weight: 500;
+      margin-top: 2px;
+    }
+
+    .fill-word {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .tariff-row.tier-high .tariff-fill-bg { background: rgba(16, 185, 129, 0.19); }
+    .tariff-row.tier-mid  .tariff-fill-bg { background: rgba(245, 158, 11, 0.18); }
+    .tariff-row.tier-low  .tariff-fill-bg { background: rgba(239, 68, 68, 0.16); }
+
+    [data-theme="dark"] .tariff-row.tier-high .fill-word { color: #34d399; }
+    [data-theme="dark"] .tariff-row.tier-mid  .fill-word { color: #fbbf24; }
+    [data-theme="dark"] .tariff-row.tier-low  .fill-word { color: #f87171; }
+    [data-theme="light"] .tariff-row.tier-high .fill-word { color: #047857; }
+    [data-theme="light"] .tariff-row.tier-mid  .fill-word { color: #b45309; }
+    [data-theme="light"] .tariff-row.tier-low  .fill-word { color: #b91c1c; }
+
+    .tariff-notice {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      font-size: var(--text-base);
+      color: var(--fg-muted);
+    }
+
+    /* ─── Bottom Full-Width: Airy Tabular Manager Card ────────────────────── */
+    .manager-card {
+      margin-top: 16px;
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-bento);
+      padding: 20px 22px;
+      box-shadow: var(--elev-card);
+    }
+
+    .status-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .manager-split {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    .kv-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .kv-row { border-top: 1px solid var(--border-soft); }
+    .kv-row:last-child { border-bottom: 1px solid var(--border-soft); }
+
+    .kv-key {
+      width: 148px;
+      padding: 9px 14px 9px 0;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--fg-muted);
+      vertical-align: top;
+      white-space: nowrap;
+    }
+
+    .kv-val {
+      padding: 9px 0;
+      font-size: var(--text-base);
+      font-weight: 500;
+      color: var(--fg-strong);
+      vertical-align: top;
+    }
+
+    .kv-val.is-muted { color: var(--fg-muted); font-weight: 400; }
+    .kv-val.is-warn { color: var(--warn); }
+    .kv-val.is-danger { color: var(--danger); }
+
+    .manager-side {
+      border-left: 1px solid var(--border-soft);
+      padding-left: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      height: 100%;
+    }
+
+    .summary-label {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+
+    .summary-text {
+      font-size: var(--text-base);
+      color: var(--fg);
+      margin: 0;
+      line-height: 1.48;
+    }
+
+    .action-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* ─── Monochrome Apple Pill Buttons ───────────────────────────────────── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 20px;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-base);
+      font-weight: 600;
+      transition: transform var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+      white-space: nowrap;
+    }
+
+    .btn:active { transform: scale(0.985); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-sm {
+      min-height: 34px;
+      padding: 0 13px;
+      font-size: var(--text-sm);
+    }
+
+    .btn-primary {
+      background: var(--cta-bg);
+      color: var(--cta-fg);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--cta-hover); }
+
+    .btn-danger {
+      background: var(--danger-solid);
+      color: #ffffff;
+    }
+
+    .btn-success {
+      background: #0f766e;
+      color: #ffffff;
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--fg-strong);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-hover); }
+
+    /* ─── All 7 States Board ──────────────────────────────────────────────── */
+    .board-header {
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .board-card {
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-bento);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--elev-card);
+    }
+
+    .board-card.is-wide {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr auto;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .board-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: var(--text-xs);
+      color: var(--fg-muted);
+    }
+
+    .board-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--fg-strong);
+      margin: 6px 0 4px;
+    }
+
+    .board-desc {
+      font-size: var(--text-sm);
+      color: var(--fg-muted);
+      margin: 0;
+    }
+
+    .board-kv {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--text-sm);
+      padding: 10px 0;
+      border-top: 1px solid var(--border-soft);
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .board-card.is-wide .board-kv { border: none; padding: 0; }
+
+    .board-kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .board-kv-row span:first-child { color: var(--fg-muted); }
+    .board-kv-row strong { color: var(--fg-strong); font-weight: 600; }
+
+    .is-hidden { display: none !important; }
+
+    /* ─── Clean Fullscreen Mode & Floating Eye Button ─────────────────────── */
+    body.is-clean-mode .scenario-bar,
+    body.is-clean-mode .view-tabs {
+      display: none !important;
+    }
+
+    body.is-clean-mode .app-shell {
+      padding-top: 22px;
+    }
+
+    .clean-toggle {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--nav-glass);
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+      border: 1px solid var(--border-strong);
+      color: var(--fg-muted);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      transition: color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+    }
+
+    .clean-toggle:hover {
+      color: var(--fg-strong);
+      opacity: 1;
+      transform: translateY(-1px);
+    }
+
+    body.is-clean-mode .clean-toggle { opacity: 0.6; }
+    body.is-clean-mode .clean-toggle:hover,
+    body.is-clean-mode .clean-toggle:focus-visible { opacity: 1; }
+
+    @media (max-width: 1080px) {
+      .bento-workspace { grid-template-columns: 1fr; }
+      .manager-split { grid-template-columns: 1fr; gap: 18px; }
+      .manager-side { border-left: none; padding-left: 0; border-top: 1px solid var(--border-soft); padding-top: 16px; }
+      .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .board-card.is-wide { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 680px) {
+      .board-grid { grid-template-columns: 1fr; }
+      .kv-key { width: 115px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="badge">Clodex × SkyNet Signal</span>
-      <h1>Марина — голосовой консультант домашнего интернета</h1>
-    </div>
-    <div class="controls">
-      <input id="callerIdInput" type="text" value="+79991234567" aria-label="ID звонящего" />
-      <button id="btnCall" class="btn primary">Позвонить Марине</button>
-      <button id="btnDrop" class="btn secondary">Обрыв → Перезвонить (30 мин)</button>
+  <header class="top-nav" data-od-id="top-nav">
+    <div class="top-nav-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title">SkyNet AI</span>
+      </div>
+
+      <nav class="view-tabs" role="tablist" aria-label="Режим просмотра">
+        <button class="view-tab" id="tabSingle" role="tab" aria-selected="true">Звонок</button>
+        <button class="view-tab" id="tabBoard" role="tab" aria-selected="false">Состояния · 7</button>
+      </nav>
+
+      <div class="theme-switch" role="group" aria-label="Тема">
+        <button class="theme-btn" id="btnDark" aria-pressed="true">Тёмная</button>
+        <button class="theme-btn" id="btnLight" aria-pressed="false">Светлая</button>
+      </div>
     </div>
   </header>
 
-  <main class="split">
-    <section class="panel client-panel">
-      <div class="panel-header">
-        <h2>Экран клиента</h2>
-        <div class="quick-scenarios">
-          <button class="chip" data-scen="1">Сценарий 1: Созвоны + пост-промо</button>
-          <button class="chip" data-scen="2">Сценарий 2: Смена корпуса</button>
+  <main class="app-shell">
+    <!-- ─── SINGLE CALL VIEW ──────────────────────────────────────────────── -->
+    <section id="singleView">
+      <div class="scenario-bar" id="scenarioBar" data-od-id="scenario-bar" role="group" aria-label="Сценарии"></div>
+
+      <div class="call-header" data-od-id="call-header">
+        <h1 class="call-headline" id="callHeadline"></h1>
+        <span class="call-meta" id="callMeta"></span>
+      </div>
+
+      <div class="bento-workspace">
+        <!-- Left: Big Centered Orb + Vertically Scrollable Transcript -->
+        <section class="surface-card" data-od-id="orb-and-transcript" aria-label="Голосовой агент и диалог">
+          <div class="orb-center-stage">
+            <canvas id="orbCanvas" width="488" height="488" aria-label="Голосовая сфера SkyNet"></canvas>
+          </div>
+          <div class="transcript-feed" id="transcriptFeed" aria-live="polite" tabindex="0"></div>
+
+          <div class="live-dock" id="liveDock">
+            <div class="live-controls-row">
+              <input id="liveCallerInput" class="live-caller-input" type="text" value="" placeholder="Номер (для Resume)" aria-label="Номер абонента" title="Номер для 30-минутного Session Resume" />
+              <button id="btnLiveCall" class="btn btn-primary btn-sm" type="button">Позвонить Марине</button>
+              <button id="btnLiveMute" class="btn btn-secondary btn-sm" type="button" disabled>Микрофон</button>
+              <button id="btnLiveDrop" class="btn btn-secondary btn-sm" type="button">Обрыв 30м</button>
+              <button id="btnAutoTz1" class="btn btn-secondary btn-sm" type="button" title="Запустить живой сценарий 1 (пост-промо + бюджет)">Сц. 1</button>
+              <button id="btnAutoTz2" class="btn btn-secondary btn-sm" type="button" title="Запустить живой сценарий 2 (смена корпуса)">Сц. 2</button>
+            </div>
+            <form id="liveTurnForm" class="live-turn-form">
+              <input id="liveTurnInput" class="live-turn-input" type="text" placeholder="Говорите в микрофон или напишите реплику клиента…" autocomplete="off" />
+              <button id="btnLiveSend" class="btn btn-secondary btn-sm" type="submit">Отправить</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- Right: Airy Scenario List + Clean Tariff Fit -->
+        <div class="bento-right-col">
+          <section class="surface-card" data-od-id="scenario-flags" aria-label="Сценарий">
+            <div class="card-head">
+              <h2 class="card-title">Сценарий</h2>
+              <span class="card-counter" id="flagsCounter"></span>
+            </div>
+            <div class="flags-list" id="flagsList"></div>
+          </section>
+
+          <section class="surface-card" data-od-id="tariff-match" aria-label="Тариф">
+            <div class="card-head">
+              <h2 class="card-title">Тариф</h2>
+            </div>
+            <div id="tariffBody"></div>
+          </section>
         </div>
       </div>
 
-      <div id="transcript" class="transcript"></div>
+      <!-- Bottom: Tabular Manager Card -->
+      <section class="manager-card" data-od-id="manager-card" aria-label="Карточка менеджера">
+        <div class="card-head">
+          <h2 class="card-title">Карточка менеджера</h2>
+          <span class="status-inline" id="managerStatus"></span>
+        </div>
 
-      <form id="turnForm" class="turn-form">
-        <input id="turnInput" type="text" placeholder="Скажите или введите реплику клиента..." autocomplete="off" />
-        <button type="submit" class="btn primary">Отправить</button>
-      </form>
+        <div class="manager-split">
+          <table class="kv-table" id="managerTable"></table>
 
-      <div class="section-block">
-        <h3>Подобранные варианты (сравнение сейчас / после акции)</h3>
-        <div id="tariffCards" class="cards-grid"></div>
-      </div>
+          <div class="manager-side">
+            <div>
+              <div class="summary-label">Итог звонка</div>
+              <p class="summary-text" id="aiDiagnosisText"></p>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="primaryActionBtn"></button>
+              <button class="btn btn-secondary" id="copySummaryBtn">Скопировать</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </section>
 
-    <section class="panel crm-panel">
-      <div class="panel-header">
-        <h2>Панель специалиста SkyNet (Live CRM)</h2>
-        <span id="nodeBadge" class="node-badge">GREETING_ROUTER</span>
+    <!-- ─── ALL 7 STATES BOARD ────────────────────────────────────────────── -->
+    <section id="boardView" class="is-hidden" data-od-id="states-board" aria-label="Все 7 состояний">
+      <div class="board-header">
+        <h1 class="call-headline">Все 7 состояний агента</h1>
+        <button class="btn btn-secondary btn-sm" id="btnReturnSingle">← К экрану звонка</button>
       </div>
-
-      <div class="crm-grid">
-        <div class="card">
-          <h3>Адрес и покрытие</h3>
-          <div id="addressBox" class="muted">Ожидаем адрес...</div>
-        </div>
-        <div class="card">
-          <h3>Выявленные потребности</h3>
-          <div id="needsBox" class="muted">Собираем вводные...</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Скоринг тарифов и оборудования (% совпадения)</h3>
-        <div id="scoringBars" class="bars-list muted">Ожидаем расчёт...</div>
-      </div>
-
-      <div class="crm-grid">
-        <div class="card">
-          <h3>Очередь заявок (учебная БД)</h3>
-          <div id="ticketsList" class="muted">Пока нет заявок</div>
-        </div>
-        <div class="card">
-          <h3>Post-Call Аудитор (0–100)</h3>
-          <div id="auditBox" class="muted">Запустится после завершения звонка</div>
-        </div>
-      </div>
+      <div class="board-grid" id="boardGrid"></div>
     </section>
   </main>
 
-  <script src="/static/app.js"></script>
+  <button
+    class="clean-toggle"
+    id="cleanModeBtn"
+    type="button"
+    aria-pressed="false"
+    aria-label="Скрыть панель состояний и показать полный экран"
+    title="Скрыть панель состояний (H)">
+  </button>
+
+  <script type="module" src="/static/live-app.js"></script>
 </body>
 </html>
