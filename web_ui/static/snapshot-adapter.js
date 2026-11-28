@@ -34,7 +34,7 @@ export const SCENARIOS = [
       {
         who: "agent",
         time: "00:22",
-        text: "Отлично, дом подключён к нашей сети. Сколько устройств будет одновременно и для каких задач?",
+        text: "Дом подключён к нашей сети. Сколько устройств будет одновременно и для каких задач?",
       },
       {
         who: "client",
@@ -135,7 +135,7 @@ export const SCENARIOS = [
       {
         who: "agent",
         time: "01:10",
-        text: "Отлично, покупать новый не нужно — мастер настроит ваш бесплатно. Назовите удобный день и время визита.",
+        text: "Хорошо, покупать новый не нужно — мастер настроит ваш бесплатно. Назовите удобный день и время визита.",
       },
       {
         who: "client",
@@ -557,9 +557,9 @@ function formatTariffPriceLine(t) {
     p.post_promo_90d_monthly_rub ||
     p.post_promo_monthly_rub;
   if (t.is_promo && p.promo_monthly_rub !== null && p.promo_monthly_rub !== undefined) {
-    return `${t.speed_mbps} Мбит/с · ${p.promo_monthly_rub} ₽ → ${abon} ₽ аб.`;
+    return `${t.speed_mbps} Мбит/с · сейчас ${p.promo_monthly_rub} ₽ (${p.promo_days || 120} дн.) · после ${p.post_promo_monthly_rub} ₽ / от ${abon} ₽ аб.`;
   }
-  return `${t.speed_mbps} Мбит/с · ${p.post_promo_monthly_rub} ₽ (от ${abon} ₽ аб.)`;
+  return `${t.speed_mbps} Мбит/с · ${p.post_promo_monthly_rub} ₽/мес · от ${abon} ₽ аб.`;
 }
 
 function computeHeadline({ connected, dropped, ticket, consultState, voiceMode }) {
@@ -612,15 +612,15 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
   if (cov && st.address?.street && st.address?.house) {
     if (cov.status === "READY") {
       const note = cov.promo_eligible
-        ? `${String(cov.tech || "ethernet").toUpperCase()} · до ${cov.max_mbps} Мбит`
-        : "Подключён · без промо";
+        ? `READY · до ${cov.max_mbps} Мбит`
+        : "READY · без промо";
       f1 = { status: "done", note };
     } else if (cov.status === "UNKNOWN") {
-      f1 = { status: "stopped", note: "Нужна проверка" };
+      f1 = { status: "stopped", note: "UNKNOWN · проверка" };
     } else if (cov.status === "PLANNED") {
-      f1 = { status: "stopped", note: "В плане УК" };
+      f1 = { status: "stopped", note: "PLANNED · в плане УК" };
     } else if (cov.status === "B2B_ONLY") {
-      f1 = { status: "stopped", note: "Только B2B" };
+      f1 = { status: "stopped", note: "B2B_ONLY · юрлица" };
     }
   } else if (nonConn) {
     f1 = st.address?.street
@@ -734,7 +734,25 @@ function computeTariffs(consultState, ticket) {
         cue,
       };
     });
-    return { mode: "ranked", items };
+
+    let routerHint = null;
+    const leaderTariff = ordered[0];
+    const n = st.needs || {};
+    if (rec.router_warning) {
+      routerHint = { tone: "warn", text: rec.router_warning };
+    } else if (n.has_own_router === true && n.router_gigabit !== false) {
+      routerHint = { tone: "ok", text: "Свой гигабитный роутер — настройка мастером 0 ₽" };
+    } else if (leaderTariff && leaderTariff.speed_mbps >= 400) {
+      routerHint = {
+        tone: "info",
+        text:
+          n.has_own_router === false
+            ? "Добавим гигабитный роутер за 3 500 ₽ (настройка мастером 0 ₽)"
+            : "Для 400+ Мбит/с нужен гигабитный роутер (свой настроим за 0 ₽ или наш за 3 500 ₽)",
+      };
+    }
+
+    return { mode: "ranked", items, routerHint };
   }
 
   if (st.intent === "TECH_SUPPORT" || st.intent === "BILLING") {
@@ -767,7 +785,8 @@ function computeManager(liveCtx, flags) {
   const floorFlat = [of.floor ?? st.address?.floor ? `эт. ${of.floor ?? st.address?.floor}` : "", of.flat || st.address?.flat ? `кв. ${of.flat || st.address?.flat}` : ""]
     .filter(Boolean)
     .join(", ");
-  const fullAddr = [addrStr, floorFlat].filter(Boolean).join(", ") || (connected ? "Уточняется…" : "—");
+  const statusTag = cov?.status ? ` [${cov.status}]` : "";
+  const fullAddr = ([addrStr, floorFlat].filter(Boolean).join(", ") + statusTag).trim() || (connected ? "Уточняется…" : "—");
 
   let serviceText = "Домашний интернет";
   if (st.intent === "TECH_SUPPORT") serviceText = "Техподдержка (входной роутер)";
@@ -813,7 +832,7 @@ function computeManager(liveCtx, flags) {
 
   const commentParts = [];
   if (of.comment_for_installer) commentParts.push(of.comment_for_installer);
-  if (of.post_promo_summary) commentParts.push(of.post_promo_summary);
+  if (of.post_promo_summary && cov?.status === "READY") commentParts.push(of.post_promo_summary);
   const commentStr = commentParts.join(" · ") || (connected ? "Собирается по ходу диалога…" : "—");
 
   const doneCount = flags.filter((f) => f.status === "done").length;
@@ -825,7 +844,8 @@ function computeManager(liveCtx, flags) {
   } else if (ticket) {
     const isErr = ticket.ticket_type === "TECH_SUPPORT" || ticket.ticket_type === "BILLING";
     dot = isErr ? "#fda4af" : ticket.ticket_type === "ORDER" ? "#5eead4" : "#c4b5fd";
-    statusText = `${ticket.ticket_type === "ORDER" ? "Готово к CRM" : "Зафиксировано"} · ${ticket.ticket_id}`;
+    const kindLabel = ticket.ticket_type === "ORDER" ? "Заявка SKY" : ticket.ticket_type === "ADDRESS_CHECK" ? "Проверка CHK" : "Зафиксировано";
+    statusText = `${kindLabel} · ${ticket.ticket_id}`;
   } else if (connected) {
     dot = "#38bdf8";
     statusText = `Собрано ${doneCount} из ${flags.length}`;

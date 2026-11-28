@@ -15,7 +15,7 @@ const AUTO_TZ_SCENARIOS = {
     "Давайте, подходит, оформляйте заявку! Завтра днём, меня зовут Анна Иванова, телефон +79991112233.",
   ],
   "2": [
-    "Здравствуйте, мне интернет на Парашютную улицу, дом восемнадцать корпус один, мы работаем из дома вдвоём.",
+    "Здравствуйте, мне интернет на Парашютную улицу, дом восемнадцать корпус один, работаем из дома вдвоём.",
     "Ой, секунду, это я сейчас тут живу. Переезжаю во второй корпус!",
     "Да, оформите запрос на проверку адреса, меня зовут Илья Петров, телефон +79994445566.",
   ],
@@ -41,6 +41,7 @@ const state = {
 const live = {
   ws: null,
   sessionId: null,
+  activeCallerId: "",
   connectionSeq: 0,
   connected: false,
   voiceMode: "idle",
@@ -429,7 +430,7 @@ function getCurrentSnapshot() {
     return buildLiveSnapshot({
       connected: live.connected,
       voiceMode: live.voiceMode,
-      callerId: el.liveCallerInput?.value.trim() || "",
+      callerId: live.activeCallerId || el.liveCallerInput?.value.trim() || "",
       elapsedSec: live.elapsedSec,
       health: live.health,
       messages: live.interimText
@@ -535,7 +536,7 @@ function renderFlags(snap) {
             <span class="flag-glyph" aria-hidden="true">${glyph}</span>
             <span class="flag-label">${escapeHtml(FLAG_TITLES[idx])}</span>
           </div>
-          <span class="flag-note">${escapeHtml(f.note)}</span>
+          <span class="flag-note" title="${escapeHtml(f.note)}">${escapeHtml(f.note)}</span>
         </div>
       `;
     })
@@ -574,11 +575,15 @@ function renderTariffs(snap) {
   }
 
   const [leader, ...runners] = t.items;
+  const routerHintHtml = t.routerHint?.text
+    ? `<div class="tariff-router-hint is-${escapeHtml(t.routerHint.tone || "info")}">${escapeHtml(t.routerHint.text)}</div>`
+    : "";
   el.tariffBody.innerHTML = `
     <div class="tariff-stack">
       ${rowHtml(leader, true)}
       ${runners.map((r) => rowHtml(r, false)).join("")}
     </div>
+    ${routerHintHtml}
   `;
 }
 
@@ -667,6 +672,7 @@ function updateLiveDockControls() {
     : audio.muted
     ? "Микр. выкл"
     : "Микр. вкл";
+  el.btnLiveDrop.disabled = !live.connected && !live.dropped;
   el.btnLiveDrop.textContent = live.dropped ? "Перезвонить (30м)" : "Обрыв 30м";
 }
 
@@ -702,6 +708,7 @@ function resetLiveConversationState({ preserveMessages = false } = {}) {
   if (!preserveMessages) {
     live.messages = [];
     live.elapsedSec = 0;
+    live.activeCallerId = "";
   }
   live.interimText = "";
   live.consultState = null;
@@ -765,7 +772,7 @@ async function disconnectLiveCall({ markDropped = false } = {}) {
   }
 }
 
-async function connectLiveCall({ preserveTranscript = false } = {}) {
+async function connectLiveCall({ preserveTranscript = false, callerIdOverride = null } = {}) {
   const seq = ++live.connectionSeq;
   if (live.ws) {
     const prev = live.ws;
@@ -778,7 +785,14 @@ async function connectLiveCall({ preserveTranscript = false } = {}) {
   }
 
   audio.flushPlayback(20, 200);
+  const resolvedCallerId =
+    callerIdOverride !== null
+      ? String(callerIdOverride).trim()
+      : preserveTranscript && live.activeCallerId
+      ? live.activeCallerId
+      : (el.liveCallerInput.value || "").trim();
   resetLiveConversationState({ preserveMessages: preserveTranscript });
+  live.activeCallerId = resolvedCallerId;
   state.scenarioId = "live";
   setView("single");
   render();
@@ -787,7 +801,7 @@ async function connectLiveCall({ preserveTranscript = false } = {}) {
   await audio.start();
   if (seq !== live.connectionSeq) return;
 
-  const callerId = encodeURIComponent((el.liveCallerInput.value || "").trim());
+  const callerId = encodeURIComponent(resolvedCallerId);
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(`${proto}://${location.host}/ws/voice/${live.sessionId}?caller_id=${callerId}`);
   socket.binaryType = "arraybuffer";
@@ -849,6 +863,7 @@ async function connectLiveCall({ preserveTranscript = false } = {}) {
         live.pendingReadyResolve = null;
         res("ready");
       }
+      updateLiveDockControls();
       render();
     } else if (msg.type === "session_resumed") {
       live.resumed = true;
@@ -899,7 +914,7 @@ async function connectLiveCall({ preserveTranscript = false } = {}) {
       if (text) {
         const isTense = Boolean(live.consultState?.intent === "TECH_SUPPORT");
         live.messages.push({ who: "agent", time: nowMMSS(), text, isTense });
-        live.voiceMode = "speaking";
+        live.voiceMode = live.ttsConfigured || audio.isPlaying ? "speaking" : "listening";
         orbEngine.pulse(0.85);
       }
 
@@ -948,7 +963,7 @@ async function connectLiveCall({ preserveTranscript = false } = {}) {
 function sendLiveTextTurn(text) {
   const clean = String(text || "").trim();
   if (!clean || !live.ws || live.ws.readyState !== WebSocket.OPEN) return false;
-  if (audio.isPlaying || live.voiceMode === "speaking") {
+  if (audio.isPlaying || (live.ttsConfigured && live.voiceMode === "speaking")) {
     sendBargeIn();
   }
   live.lastSentText = clean;
@@ -1008,11 +1023,12 @@ async function runLiveAutoScenario(scenNum) {
   const lines = AUTO_TZ_SCENARIOS[scenNum];
   if (!lines) return;
   const token = ++live.autoRunToken;
-  el.liveCallerInput.value = `+7999${scenNum}${String(Math.floor(100000 + Math.random() * 899999))}`;
+  const ephemeralCallerId = `+7999${scenNum}${String(Math.floor(100000 + Math.random() * 899999))}`;
+  if (el.liveCallerInput) el.liveCallerInput.value = "";
 
   const readyPromise = waitForReady();
   const greetingPromise = waitForReply();
-  await connectLiveCall({ preserveTranscript: false });
+  await connectLiveCall({ preserveTranscript: false, callerIdOverride: ephemeralCallerId });
   if (token !== live.autoRunToken) return;
 
   await readyPromise;
@@ -1039,7 +1055,7 @@ async function triggerSimulatedDrop() {
       text: "⚡ Обрыв связи · Чекпоинт сохранён в SQLite на 30 минут",
     });
     await disconnectLiveCall({ markDropped: true });
-  } else {
+  } else if (live.dropped) {
     await connectLiveCall({ preserveTranscript: true });
   }
 }
@@ -1203,6 +1219,9 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+if (el.liveCallerInput) {
+  el.liveCallerInput.value = "";
+}
 setTheme(state.theme);
 setView(state.view);
 setCleanMode(state.cleanMode);
