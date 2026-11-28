@@ -254,10 +254,6 @@ def test_02_tz_scenario_2_corpus_switch_resets_address_to_chk(tmp_path: Path):
     asyncio.run(_run())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[BUG-02] docs/qa/release_audit.md: geo/spb_resolver.py:448-461 does not match house before street ('Дом 18 корпус 1 на Парашютной улице')",
-)
 def test_02b_house_before_street_corpus_bug():
     addr = resolve_spb_address("Дом 18 корпус 1 на Парашютной улице, работаем из дома вдвоём.")
     assert addr.street == "Парашютная улица"
@@ -639,10 +635,6 @@ def test_13_old_router_5_years_warns_100mbps_bottleneck(tmp_path: Path):
     asyncio.run(_run())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[BUG-01] docs/qa/release_audit.md: offline regex in dialog/llm_client.py:427 & dialog/flows.py:342 misses 'Свой роутер, ему 5 лет'",
-)
 def test_13b_old_router_svoy_router_emu_5_let_regression_bug(tmp_path: Path):
     async def _run() -> None:
         storage = SkyNetStorage(tmp_path / "sc13b.sqlite3")
@@ -927,10 +919,6 @@ def test_20_long_15s_monologue_and_end_to_end_guardrails(tmp_path: Path):
     asyncio.run(_run())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[BUG-03] docs/qa/release_audit.md: geo/spb_resolver.py:371-388,434-461 fails on unstripped lead ('мы переехали на') + multi-comma gap after flat/floor strip",
-)
 def test_20b_long_monologue_with_unstripped_lead_and_flat_commas_bug():
     monologue = (
         "Здравствуйте, мы переехали на Комендантский проспект дом 17 корпус 1, "

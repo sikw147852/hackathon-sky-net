@@ -313,7 +313,10 @@ class ConsultState(BaseModel):
         cur.home_id = ""
         self.coverage = None
         self.recommendations = None
+        self.post_promo_explained = False
         self.conditions_confirmed = False
+        self.order_fields.post_promo_summary = ""
+        self.order_fields.total_due_on_connect_rub = None
         if self.node not in (DialogNode.GREETING_ROUTER, DialogNode.EXIT):
             self.node = DialogNode.ADDRESS_CHECK
         return True

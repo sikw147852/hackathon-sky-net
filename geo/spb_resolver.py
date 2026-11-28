@@ -336,11 +336,17 @@ def extract_corpus_only_update(raw: str) -> str | None:
         val = _spoken_words_to_int(token)
         if val is not None:
             return str(val)
-    if re.search(r"\b(?:переезжа\w*|теперь|лучше|нет|другой|нужен|давайте|во|в)\b", norm):
-        if m := re.search(
-            rf"\b({'|'.join(sorted(_ORDINAL_SMALL, key=len, reverse=True))}|\d{{1,2}})\b",
-            norm,
-        ):
+    # Strip floor, flat, phone numbers, and measurements so 'этаж 5' or 'квартира 42' never mimics corpus_only
+    scrubbed = re.sub(r"(\+?7[\d\-\s\(\)]{9,16}|\b8[\d\-\s\(\)]{9,16}|\b9\d{9}\b)", " ", norm)
+    scrubbed = re.sub(r"\b(?:этаж\w*|эт\.?)\s*\d+\b|\b\d+(?:-?[йм])?\s*(?:этаж\w*|эт\.?)\b", " ", scrubbed)
+    scrubbed = re.sub(r"\b(?:кв\.?|кварт\w*|кв-?ра)\s*(?:№|номер)?\s*\d+[а-яa-z]?\b", " ", scrubbed)
+    scrubbed = re.sub(r"\b\d+\s*(?:лет|года?|руб\w*|₽|мегабит\w*|мбит\w*|дней|дня|день|мес\w*|человек\w*|комнат\w*|точек)\b", " ", scrubbed)
+    scrubbed = " ".join(scrubbed.split())
+    ord_alt = "|".join(sorted(_ORDINAL_SMALL, key=len, reverse=True))
+    has_move_cue = bool(re.search(r"\b(?:переезжа\w*|переехал\w*|теперь|лучше|другой)\b", scrubbed))
+    has_short_dir_cue = bool(re.match(rf"^(?:нет\s*,?\s*)?(?:на|во|в)\s+(?:{ord_alt}|\d{{1,2}})\b", scrubbed))
+    if has_move_cue or has_short_dir_cue:
+        if m := re.search(rf"\b({ord_alt}|\d{{1,2}})\b", scrubbed):
             tok = m.group(1)
             if tok.isdigit():
                 return tok
@@ -371,6 +377,7 @@ def _normalize_spoken_numbers_in_address(cleaned: str) -> str:
 _CONVERSATIONAL_LEAD_RE = re.compile(
     r"^(?:здравствуйте|добрый\s+(?:день|вечер|утро)|привет|подскажите(?:\s+пожалуйста)?|пожалуйста|"
     r"хотим|хочу|мне|нам|нужен|нужно|подключить|подключите|проверьте|интернет|тариф|давайте|"
+    r"(?:мы|я)?\s*(?:переехал[аи]?|переезжаем|жив[её]м|живу)|"
     r"по\s+адресу|адрес|на)\b[\s,!.:;-]*",
     re.I,
 )
@@ -431,8 +438,11 @@ def extract_address_parts(raw: str) -> dict[str, str]:
         literal = m[1].upper()
         cleaned = (cleaned[: m.start()] + " " + cleaned[m.end():]).strip()
 
+    cleaned = re.sub(r"(?:\s*,\s*)+", ", ", cleaned)
+    cleaned = " ".join(cleaned.split()).strip(" ,.-")
+
     cleaned = re.sub(
-        r"(?:\s*[.,;!]+\s*|\s+)(?:мы|нас|оба|работа\w*|созвон\w*|нужен|хочу|хотим|тариф|бюджет|подключ\w*)\b.*$",
+        r"(?:\s*[.,;!]+\s*|\s+)(?:мы|нас|оба|работа\w*|жив[её]м|живу|созвон\w*|нужен|хочу|хотим|тариф|бюджет|подключ\w*)\b.*$",
         "",
         cleaned,
         flags=re.I,
@@ -445,7 +455,14 @@ def extract_address_parts(raw: str) -> dict[str, str]:
                 cleaned = f"{m.group('head')} {val}".strip()
 
     house = ""
-    if m := re.search(
+    if m := re.match(
+        r"^(?:дом|д\.?)\s+([1-9]\d{0,3}[а-яa-z]?(?:\s*/\s*[1-9]\d{0,3}[а-яa-z]?)?)\b[\s,;.-]+(?:(?:по|на|у)\s+)?(.{3,})$",
+        cleaned,
+        re.I,
+    ):
+        house = re.sub(r"\s+", "", m[1]).casefold()
+        cleaned = m[2].strip(" ,.-")
+    elif m := re.search(
         r"(?:\bд(?:ом)?\.?\s*)?([1-9]\d{0,3}[а-яa-z]?(?:\s*/\s*[1-9]\d{0,3}[а-яa-z]?)?)\s*[.,!?]*$",
         cleaned,
         re.I,

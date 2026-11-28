@@ -619,3 +619,53 @@ def test_spoken_word_budgets_and_node_scoped_extractor_prompt(tmp_path):
         assert reason_long.startswith("over_word_budget:default:")
     finally:
         storage.close()
+
+
+def test_floor_and_flat_not_parsed_as_corpus_and_post_promo_clears_on_switch(tmp_path):
+    from geo.spb_resolver import extract_corpus_only_update
+
+    assert extract_corpus_only_update(
+        "Давайте, подходит, оформляйте. Завтра днём, меня зовут Анна Иванова, этаж 5, квартира 42, телефон +79991112233."
+    ) is None
+    assert extract_corpus_only_update("Переезжаю во второй!") == "2"
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "floor_safe.sqlite3")
+        try:
+            engine = MarinaDialogEngine(storage=storage)
+            await engine.start_session("s-floor", caller_id="c-floor")
+            await engine.process_turn(
+                "s-floor",
+                "Комендантский проспект, д. 17, корп. 1, работаем из дома вдвоём.",
+                deliver_immediately=True,
+            )
+            r_conf = await engine.process_turn(
+                "s-floor",
+                "Давайте, подходит, оформляйте. Завтра днём, меня зовут Анна Иванова, этаж 5, квартира 42, телефон +79991112233.",
+                deliver_immediately=True,
+            )
+            assert r_conf.state.address.corpus == "1"
+            assert r_conf.state.address.floor == 5
+            assert r_conf.state.address.flat == "42"
+            assert r_conf.ticket is not None and r_conf.ticket.ticket_id.startswith("SKY-")
+
+            await engine.start_session("s-switch-clear", caller_id="c-switch-clear")
+            await engine.process_turn(
+                "s-switch-clear",
+                "Парашютная 18 корпус 1, работаем из дома вдвоём.",
+                deliver_immediately=True,
+            )
+            await engine.process_turn("s-switch-clear", "Подходит, оформляем.", deliver_immediately=True)
+            assert engine.get_context("s-switch-clear").state.order_fields.post_promo_summary != ""
+            r_moved = await engine.process_turn(
+                "s-switch-clear",
+                "Секунду, переезжаю во второй корпус.",
+                deliver_immediately=True,
+            )
+            assert r_moved.state.address.corpus == "2"
+            assert r_moved.state.order_fields.post_promo_summary == ""
+            assert r_moved.state.post_promo_explained is False
+        finally:
+            storage.close()
+
+    asyncio.run(_run())

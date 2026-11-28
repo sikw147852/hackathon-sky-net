@@ -25,9 +25,9 @@
 
 ## 2. Вклад команды (что изменили в коде)
 
-1. **Устный парсер смены корпуса** — [`extract_corpus_only_update`](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/hackathon-sky-net/geo/spb_resolver.py#L243-L266) и [`heuristic_extract`](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/hackathon-sky-net/dialog/llm_client.py#L32-L44):
+1. **Устный парсер смены корпуса** — [`extract_corpus_only_update`](../geo/spb_resolver.py#L327) и [`heuristic_extract`](../dialog/llm_client.py#L282):
    - Распознаёт короткие устные уточнения вроде *«во второй корпус»*, *«корпус 2»*, *«переезжаю во второй»* даже без повтора улицы и переводит порядковые числительные в числовой корпус (`"2"`).
-2. **Жёсткий сброс состояния при любой смене адреса** — [`ConsultState.apply_address_update`](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/hackathon-sky-net/contracts/schemas.py#L260-L319) и [`MarinaDialogEngine.process_turn`](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/hackathon-sky-net/dialog/engine.py#L144-L188):
+2. **Жёсткий сброс состояния при любой смене адреса** — [`ConsultState.apply_address_update`](../contracts/schemas.py#L260-L320) и [`MarinaDialogEngine.process_turn`](../dialog/engine.py#L486):
    - При изменении корпуса немедленно сбрасывает `verified = False`, `status = UNKNOWN`, `coverage = None`, `recommendations = None`, `conditions_confirmed = False` и возвращает граф в узел `ADDRESS_CHECK`.
    - Повторная проверка в `CoverageService` фиксирует, что по `корп. 2` данных нет (`UNKNOWN`), и вместо `ORDER` оформляется **`ADDRESS_CHECK`** (`CHK-2026-0001`, `TECH_CHECK_REQUIRED`).
 
@@ -41,7 +41,7 @@
 
 ## 3. Проверка ответа на Voice Arena (36 сценариев)
 
-Полный прогон сохранён в [arena-report.json](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/hackathon-sky-net/docs/arena-report.json) и проверяется в CI через [test_arena_suite.py](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/hackathon-sky-net/tests/arena/test_arena_suite.py):
+Полный прогон сохранён в [arena-report.json](arena-report.json) и проверяется в CI через [test_arena_suite.py](../tests/arena/test_arena_suite.py):
 
 | Показатель | До доработки (кейс Слайда 5) | После доработки (Voice Arena, 36 сценариев) |
 | --- | --- | --- |

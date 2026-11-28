@@ -424,8 +424,12 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         turn.stay_months = 5
 
     # Router capability
-    if m := re.search(r"\bроутер\w*(?:\s+(?:уже\s+)?(?:около|примерно|лет|года))?\s*(\d{1,2})\s*(?:лет|года|год)\b", low):
-        yrs = int(m.group(1))
+    if m := re.search(
+        r"\bроутер\w*(?:[,;\s]+(?:ему|ей|нам|уже|около|примерно|лет|года)){0,3}\s*(\d{1,2})\s*(?:лет|года|год)\b"
+        r"|\b(\d{1,2})\s*(?:лет|года|год)\s+(?:нашему\s+|моему\s+)?роутер\w*\b",
+        low,
+    ):
+        yrs = int(m.group(1) or m.group(2))
         turn.has_own_router = True
         turn.router_age_years = yrs
         if yrs >= 4:
