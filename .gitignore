@@ -24,3 +24,6 @@ venv/
 
 # Logs
 *.log
+
+# Local visual audit artifacts
+audit/

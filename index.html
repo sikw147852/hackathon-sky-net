@@ -1,0 +1,1953 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SkyNet AI — Голосовой агент поддержки</title>
+  <style>
+    /* ───────────────────────────────────────────────────────────────────────
+     * SkyNet AI — Airy Midnight Slate & Soft Porcelain System
+     * ─────────────────────────────────────────────────────────────────────── */
+    :root {
+      --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --font-body: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+      --text-xs: 13px;
+      --text-sm: 14px;
+      --text-base: 16px;
+      --text-lg: 18px;
+      --text-xl: 20px;
+      --text-2xl: 25px;
+
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --radius-bento: 24px;
+      --radius-pill: 980px;
+
+      --motion-fast: 160ms;
+      --motion-base: 240ms;
+      --ease-standard: cubic-bezier(0.28, 0, 0.22, 1);
+      --type-alpha: 0.80;
+    }
+
+    :root,
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0e15;
+      --bg-glow:
+        radial-gradient(ellipse 75% 48% at 22% 0%, rgba(56, 189, 248, 0.095), transparent 62%),
+        radial-gradient(ellipse 55% 42% at 82% 6%, rgba(139, 92, 246, 0.08), transparent 58%);
+      --nav-glass: rgba(11, 14, 21, 0.72);
+      --surface: rgba(20, 25, 37, 0.76);
+      --surface-hover: rgba(255, 255, 255, 0.055);
+      --surface-tint: rgba(56, 189, 248, 0.095);
+      --surface-2: rgba(255, 255, 255, 0.04);
+
+      --fg-strong: rgba(244, 246, 251, var(--type-alpha));
+      --fg: rgba(220, 225, 236, calc(var(--type-alpha) * 0.94));
+      --fg-muted: rgba(152, 160, 179, calc(0.68 + var(--type-alpha) * 0.32));
+
+      --border: rgba(255, 255, 255, 0.065);
+      --border-soft: rgba(255, 255, 255, 0.045);
+      --border-strong: rgba(255, 255, 255, 0.16);
+
+      --cta-bg: #f4f6fb;
+      --cta-fg: #0b0e15;
+      --cta-hover: #ffffff;
+
+      --accent-text: #7dd3fc;
+      --accent-bar: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+
+      --bubble-client-bg: rgba(56, 189, 248, 0.14);
+      --bubble-client-fg: rgba(244, 246, 251, var(--type-alpha));
+      --bubble-agent-line: rgba(255, 255, 255, 0.16);
+      --bubble-agent-fg: rgba(220, 225, 236, calc(var(--type-alpha) * 0.94));
+
+      --success: #5eead4;
+      --warn: #c4b5fd;
+      --warn-bg: rgba(167, 139, 250, 0.11);
+      --danger: #fda4af;
+      --danger-bg: rgba(244, 63, 94, 0.12);
+      --danger-solid: #c92a2a;
+
+      --segment-off: rgba(255, 255, 255, 0.14);
+      --focus-ring: rgba(125, 211, 252, 0.45);
+      --elev-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+      --scroll-thumb: rgba(255, 255, 255, 0.16);
+    }
+
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f6fb;
+      --bg-glow:
+        radial-gradient(ellipse 75% 48% at 22% 0%, rgba(56, 189, 248, 0.08), transparent 62%),
+        radial-gradient(ellipse 55% 42% at 82% 6%, rgba(139, 92, 246, 0.06), transparent 58%);
+      --nav-glass: rgba(243, 246, 251, 0.78);
+      --surface: rgba(255, 255, 255, 0.84);
+      --surface-hover: rgba(15, 23, 42, 0.045);
+      --surface-tint: rgba(2, 132, 199, 0.08);
+      --surface-2: rgba(15, 23, 42, 0.035);
+
+      --fg-strong: rgba(30, 38, 54, var(--type-alpha));
+      --fg: rgba(45, 55, 72, calc(var(--type-alpha) * 0.94));
+      --fg-muted: rgba(82, 93, 115, calc(0.66 + var(--type-alpha) * 0.34));
+
+      --border: rgba(15, 23, 42, 0.065);
+      --border-soft: rgba(15, 23, 42, 0.045);
+      --border-strong: rgba(15, 23, 42, 0.16);
+
+      --cta-bg: #1e293b;
+      --cta-fg: #ffffff;
+      --cta-hover: #0f172a;
+
+      --accent-text: #0369a1;
+      --accent-bar: #0284c7;
+      --accent-soft: #e5f2ff;
+
+      --bubble-client-bg: #e5f2ff;
+      --bubble-client-fg: rgba(30, 38, 54, var(--type-alpha));
+      --bubble-agent-line: rgba(15, 23, 42, 0.14);
+      --bubble-agent-fg: rgba(45, 55, 72, calc(var(--type-alpha) * 0.94));
+
+      --success: #0f766e;
+      --warn: #6d28d9;
+      --warn-bg: rgba(109, 40, 217, 0.08);
+      --danger: #be123c;
+      --danger-bg: rgba(190, 18, 60, 0.08);
+      --danger-solid: #be123c;
+
+      --segment-off: rgba(15, 23, 42, 0.14);
+      --focus-ring: rgba(2, 132, 199, 0.35);
+      --elev-card: 0 12px 36px -12px rgba(15, 23, 42, 0.065);
+      --scroll-thumb: rgba(15, 23, 42, 0.16);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg);
+      background-image: var(--bg-glow);
+      background-repeat: no-repeat;
+      color: var(--fg);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: 1.48;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      color: inherit;
+      border: none;
+      background: none;
+      padding: 0;
+    }
+
+    :focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px var(--focus-ring);
+    }
+
+    /* ─── Sticky Minimal Nav ──────────────────────────────────────────────── */
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      height: 52px;
+      background: var(--nav-glass);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .top-nav-inner {
+      max-width: 1320px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--fg-strong);
+    }
+
+    .view-tabs {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      gap: 12px;
+    }
+
+    .view-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      min-height: 44px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--fg-muted);
+      transition: color var(--motion-fast) var(--ease-standard);
+    }
+
+    .view-tab:hover { color: var(--fg-strong); }
+
+    .view-tab[aria-selected="true"] {
+      color: var(--fg-strong);
+      font-weight: 600;
+    }
+
+    .view-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 0;
+      height: 2px;
+      background: var(--fg-strong);
+      border-radius: 2px;
+    }
+
+    .theme-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      gap: 2px;
+    }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 30px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--fg-muted);
+      transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+    }
+
+    .theme-btn[aria-pressed="true"] {
+      background: var(--surface-hover);
+      color: var(--fg-strong);
+      font-weight: 600;
+    }
+
+    /* ─── Main Container ──────────────────────────────────────────────────── */
+    .app-shell {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 16px 24px 36px;
+    }
+
+    /* ─── Scenario Bar (Feather-Light Pills) ──────────────────────────────── */
+    .scenario-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .scenario-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 34px;
+      padding: 0 13px;
+      border-radius: var(--radius-pill);
+      background: transparent;
+      border: 1px solid transparent;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--fg-muted);
+      transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+    }
+
+    .scenario-pill:hover {
+      color: var(--fg-strong);
+      background: var(--surface-hover);
+    }
+
+    .scenario-pill[aria-pressed="true"] {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--fg-strong);
+      font-weight: 600;
+      box-shadow: var(--elev-card);
+    }
+
+    .scenario-key {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      opacity: 0.6;
+    }
+
+    /* ─── Call Header ─────────────────────────────────────────────────────── */
+    .call-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .call-headline {
+      font-family: var(--font-display);
+      font-size: var(--text-2xl);
+      font-weight: 600;
+      letter-spacing: var(--tracking-display);
+      line-height: 1.18;
+      color: var(--fg-strong);
+      margin: 0;
+    }
+
+    .call-meta {
+      font-size: var(--text-sm);
+      color: var(--fg-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* ─── Airy Translucent Workspace Grid ─────────────────────────────────── */
+    .bento-workspace {
+      display: grid;
+      grid-template-columns: 1.04fr 0.96fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .bento-right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .surface-card {
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-bento);
+      padding: 20px 22px;
+      box-shadow: var(--elev-card);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--fg-strong);
+      margin: 0;
+    }
+
+    .card-counter {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--fg-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ─── Left: Pinned Centered Orb + Vertically Scrollable Transcript ────── */
+    .orb-center-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 0 8px;
+      flex-shrink: 0;
+    }
+
+    #orbCanvas {
+      width: 244px;
+      height: 244px;
+      display: block;
+      cursor: pointer;
+    }
+
+    .transcript-feed {
+      height: 232px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 18px 8px 14px 2px;
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 96%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 96%, transparent 100%);
+    }
+
+    .transcript-feed::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .transcript-feed::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .transcript-feed::-webkit-scrollbar-thumb {
+      background: var(--scroll-thumb);
+      border-radius: 4px;
+    }
+
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 84%;
+      flex-shrink: 0;
+    }
+
+    .msg-row.agent { align-self: flex-start; }
+    .msg-row.client { align-self: flex-end; align-items: flex-end; }
+
+    .msg-meta {
+      font-size: 12px;
+      color: var(--fg-muted);
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Feather-light agent lines vs soft sky-tinted client pills */
+    .msg-row.agent .msg-bubble {
+      padding: 3px 0 3px 12px;
+      border-left: 2px solid var(--bubble-agent-line);
+      color: var(--bubble-agent-fg);
+      font-size: var(--text-base);
+      line-height: 1.46;
+      max-width: 56ch;
+    }
+
+    .msg-row.client .msg-bubble {
+      padding: 10px 15px;
+      border-radius: 18px;
+      border-bottom-right-radius: 6px;
+      background: var(--bubble-client-bg);
+      color: var(--bubble-client-fg);
+      font-size: var(--text-base);
+      line-height: 1.44;
+      max-width: 54ch;
+    }
+
+    .msg-row.client.is-tense .msg-bubble {
+      background: var(--danger-bg);
+      color: var(--fg-strong);
+    }
+
+    .system-line {
+      text-align: center;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      padding: 6px 0;
+      color: var(--fg-muted);
+      flex-shrink: 0;
+    }
+
+    .system-line.warn { color: var(--warn); }
+    .system-line.danger { color: var(--danger); }
+    .system-line.success { color: var(--success); }
+
+    .empty-transcript {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--fg-muted);
+      font-size: var(--text-base);
+    }
+
+    /* ─── Right Top: Airy Scenario Flags (Zero Dividers, Zero Overlays) ───── */
+    .flags-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .flag-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      transition: background-color var(--motion-fast) var(--ease-standard);
+    }
+
+    .flag-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .flag-glyph {
+      width: 20px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .flag-label {
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    .flag-note {
+      font-size: var(--text-sm);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .flag-row.done .flag-glyph { color: var(--success); }
+    .flag-row.done .flag-label { color: var(--fg-muted); }
+    .flag-row.done .flag-note { color: var(--fg); font-weight: 500; }
+
+    .flag-row.active {
+      background: var(--surface-tint);
+    }
+    .flag-row.active .flag-glyph { color: var(--accent-text); }
+    .flag-row.active .flag-label { color: var(--fg-strong); font-weight: 600; }
+    .flag-row.active .flag-note { color: var(--accent-text); font-weight: 600; }
+
+    .flag-row.pending .flag-glyph { color: var(--fg-muted); font-weight: 500; font-size: 13px; }
+    .flag-row.pending .flag-label { color: var(--fg-muted); }
+    .flag-row.pending .flag-note { color: var(--fg-muted); opacity: 0.72; }
+
+    .flag-row.stopped {
+      background: var(--warn-bg);
+    }
+    .flag-row.stopped .flag-glyph { color: var(--warn); }
+    .flag-row.stopped .flag-label { color: var(--fg-strong); font-weight: 600; }
+    .flag-row.stopped .flag-note { color: var(--warn); font-weight: 600; }
+
+    .flag-row.escalated {
+      background: var(--danger-bg);
+    }
+    .flag-row.escalated .flag-glyph { color: var(--danger); }
+    .flag-row.escalated .flag-label { color: var(--fg-strong); font-weight: 600; }
+    .flag-row.escalated .flag-note { color: var(--danger); font-weight: 600; }
+
+    /* ─── Right Middle: Clean Tariff Fit ──────────────────────────────────── */
+    .tariff-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .tariff-row {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 13px 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+    }
+
+    .tariff-row.is-leader {
+      padding: 14px;
+    }
+
+    .tariff-fill-bg {
+      position: absolute;
+      inset: 0 auto 0 0;
+      pointer-events: none;
+      transition: width var(--motion-base) var(--ease-standard);
+    }
+
+    .tariff-top {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .tariff-info { min-width: 0; }
+
+    .tariff-title-line {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tariff-name {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--fg-strong);
+    }
+
+    .tariff-row:not(.is-leader) .tariff-name {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--fg);
+    }
+
+    .tariff-price {
+      font-size: var(--text-sm);
+      color: var(--fg-muted);
+    }
+
+    .tariff-cue {
+      font-size: var(--text-xs);
+      color: var(--fg-muted);
+      font-weight: 500;
+      margin-top: 2px;
+    }
+
+    .fill-word {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .tariff-row.tier-high .tariff-fill-bg { background: rgba(16, 185, 129, 0.19); }
+    .tariff-row.tier-mid  .tariff-fill-bg { background: rgba(245, 158, 11, 0.18); }
+    .tariff-row.tier-low  .tariff-fill-bg { background: rgba(239, 68, 68, 0.16); }
+
+    [data-theme="dark"] .tariff-row.tier-high .fill-word { color: #34d399; }
+    [data-theme="dark"] .tariff-row.tier-mid  .fill-word { color: #fbbf24; }
+    [data-theme="dark"] .tariff-row.tier-low  .fill-word { color: #f87171; }
+    [data-theme="light"] .tariff-row.tier-high .fill-word { color: #047857; }
+    [data-theme="light"] .tariff-row.tier-mid  .fill-word { color: #b45309; }
+    [data-theme="light"] .tariff-row.tier-low  .fill-word { color: #b91c1c; }
+
+    .tariff-notice {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      font-size: var(--text-base);
+      color: var(--fg-muted);
+    }
+
+    /* ─── Bottom Full-Width: Airy Tabular Manager Card ────────────────────── */
+    .manager-card {
+      margin-top: 16px;
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-bento);
+      padding: 20px 22px;
+      box-shadow: var(--elev-card);
+    }
+
+    .status-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .manager-split {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    .kv-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .kv-row {
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .kv-row:last-child {
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .kv-key {
+      width: 148px;
+      padding: 9px 14px 9px 0;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--fg-muted);
+      vertical-align: top;
+      white-space: nowrap;
+    }
+
+    .kv-val {
+      padding: 9px 0;
+      font-size: var(--text-base);
+      font-weight: 500;
+      color: var(--fg-strong);
+      vertical-align: top;
+    }
+
+    .kv-val.is-muted { color: var(--fg-muted); font-weight: 400; }
+    .kv-val.is-warn { color: var(--warn); }
+    .kv-val.is-danger { color: var(--danger); }
+
+    .manager-side {
+      border-left: 1px solid var(--border-soft);
+      padding-left: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      height: 100%;
+    }
+
+    .summary-label {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+
+    .summary-text {
+      font-size: var(--text-base);
+      color: var(--fg);
+      margin: 0;
+      line-height: 1.48;
+    }
+
+    .action-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* ─── Monochrome Apple Pill Buttons ───────────────────────────────────── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 20px;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-base);
+      font-weight: 600;
+      transition: transform var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+      white-space: nowrap;
+    }
+
+    .btn:active { transform: scale(0.985); }
+
+    .btn-sm {
+      min-height: 34px;
+      padding: 0 13px;
+      font-size: var(--text-sm);
+    }
+
+    .btn-primary {
+      background: var(--cta-bg);
+      color: var(--cta-fg);
+    }
+    .btn-primary:hover { background: var(--cta-hover); }
+
+    .btn-danger {
+      background: var(--danger-solid);
+      color: #ffffff;
+    }
+
+    .btn-success {
+      background: #0f766e;
+      color: #ffffff;
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--fg-strong);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--surface-hover); }
+
+    /* ─── All 7 States Board ──────────────────────────────────────────────── */
+    .board-header {
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .board-card {
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-bento);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--elev-card);
+    }
+
+    .board-card.is-wide {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr auto;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .board-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: var(--text-xs);
+      color: var(--fg-muted);
+    }
+
+    .board-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--fg-strong);
+      margin: 6px 0 4px;
+    }
+
+    .board-desc {
+      font-size: var(--text-sm);
+      color: var(--fg-muted);
+      margin: 0;
+    }
+
+    .board-kv {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--text-sm);
+      padding: 10px 0;
+      border-top: 1px solid var(--border-soft);
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .board-card.is-wide .board-kv { border: none; padding: 0; }
+
+    .board-kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .board-kv-row span:first-child { color: var(--fg-muted); }
+    .board-kv-row strong { color: var(--fg-strong); font-weight: 600; }
+
+    .is-hidden { display: none !important; }
+
+    /* ─── Clean Fullscreen Mode & Floating Eye Button ─────────────────────── */
+    body.is-clean-mode .scenario-bar,
+    body.is-clean-mode .view-tabs {
+      display: none !important;
+    }
+
+    body.is-clean-mode .app-shell {
+      padding-top: 22px;
+    }
+
+    .clean-toggle {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--nav-glass);
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+      border: 1px solid var(--border-strong);
+      color: var(--fg-muted);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      transition: color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+    }
+
+    .clean-toggle:hover {
+      color: var(--fg-strong);
+      opacity: 1;
+      transform: translateY(-1px);
+    }
+
+    body.is-clean-mode .clean-toggle { opacity: 0.6; }
+    body.is-clean-mode .clean-toggle:hover,
+    body.is-clean-mode .clean-toggle:focus-visible { opacity: 1; }
+
+    @media (max-width: 1080px) {
+      .bento-workspace { grid-template-columns: 1fr; }
+      .manager-split { grid-template-columns: 1fr; gap: 18px; }
+      .manager-side { border-left: none; padding-left: 0; border-top: 1px solid var(--border-soft); padding-top: 16px; }
+      .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .board-card.is-wide { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 680px) {
+      .board-grid { grid-template-columns: 1fr; }
+      .kv-key { width: 115px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="top-nav" data-od-id="top-nav">
+    <div class="top-nav-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title">SkyNet AI</span>
+      </div>
+
+      <nav class="view-tabs" role="tablist" aria-label="Режим просмотра">
+        <button class="view-tab" id="tabSingle" role="tab" aria-selected="true">Звонок</button>
+        <button class="view-tab" id="tabBoard" role="tab" aria-selected="false">Состояния · 7</button>
+      </nav>
+
+      <div class="theme-switch" role="group" aria-label="Тема">
+        <button class="theme-btn" id="btnDark" aria-pressed="true">Тёмная</button>
+        <button class="theme-btn" id="btnLight" aria-pressed="false">Светлая</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- ─── SINGLE CALL VIEW ──────────────────────────────────────────────── -->
+    <section id="singleView">
+      <div class="scenario-bar" id="scenarioBar" data-od-id="scenario-bar" role="group" aria-label="Сценарии"></div>
+
+      <div class="call-header" data-od-id="call-header">
+        <h1 class="call-headline" id="callHeadline"></h1>
+        <span class="call-meta" id="callMeta"></span>
+      </div>
+
+      <div class="bento-workspace">
+        <!-- Left: Big Centered Orb + Vertically Scrollable Transcript -->
+        <section class="surface-card" data-od-id="orb-and-transcript" aria-label="Голосовой агент и диалог">
+          <div class="orb-center-stage">
+            <canvas id="orbCanvas" width="488" height="488" aria-label="Голосовая сфера SkyNet"></canvas>
+          </div>
+          <div class="transcript-feed" id="transcriptFeed" aria-live="polite" tabindex="0"></div>
+        </section>
+
+        <!-- Right: Airy Scenario List + Clean Tariff Fit -->
+        <div class="bento-right-col">
+          <section class="surface-card" data-od-id="scenario-flags" aria-label="Сценарий">
+            <div class="card-head">
+              <h2 class="card-title">Сценарий</h2>
+              <span class="card-counter" id="flagsCounter"></span>
+            </div>
+            <div class="flags-list" id="flagsList"></div>
+          </section>
+
+          <section class="surface-card" data-od-id="tariff-match" aria-label="Тариф">
+            <div class="card-head">
+              <h2 class="card-title">Тариф</h2>
+            </div>
+            <div id="tariffBody"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Bottom: Tabular Manager Card -->
+      <section class="manager-card" data-od-id="manager-card" aria-label="Карточка менеджера">
+        <div class="card-head">
+          <h2 class="card-title">Карточка менеджера</h2>
+          <span class="status-inline" id="managerStatus"></span>
+        </div>
+
+        <div class="manager-split">
+          <table class="kv-table" id="managerTable"></table>
+
+          <div class="manager-side">
+            <div>
+              <div class="summary-label">Итог звонка</div>
+              <p class="summary-text" id="aiDiagnosisText"></p>
+            </div>
+            <div class="action-row">
+              <button class="btn btn-primary" id="primaryActionBtn"></button>
+              <button class="btn btn-secondary" id="copySummaryBtn">Скопировать</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ─── ALL 7 STATES BOARD ────────────────────────────────────────────── -->
+    <section id="boardView" class="is-hidden" data-od-id="states-board" aria-label="Все 7 состояний">
+      <div class="board-header">
+        <h1 class="call-headline">Все 7 состояний агента</h1>
+        <button class="btn btn-secondary btn-sm" id="btnReturnSingle">← К экрану звонка</button>
+      </div>
+      <div class="board-grid" id="boardGrid"></div>
+    </section>
+  </main>
+
+  <button
+    class="clean-toggle"
+    id="cleanModeBtn"
+    type="button"
+    aria-pressed="false"
+    aria-label="Скрыть панель состояний и показать полный экран"
+    title="Скрыть панель состояний (H)">
+  </button>
+
+  <script>
+    (() => {
+      const FLAG_TITLES = [
+        "Приветствие и цель",
+        "Проверка адреса",
+        "Нагрузка и устройства",
+        "Тариф и роутер",
+        "Время визита мастера"
+      ];
+
+      const SCENARIOS = [
+        {
+          id: "active", key: "1", shortLabel: "Активный звонок",
+          boardTitle: "Активный звонок",
+          boardDesc: "Живой разговор в процессе: видно всю историю и динамику флагов.",
+          boardDot: "#38bdf8",
+          meta: "+7 (921) 482-19-04 · 01:18",
+          headline: "Согласует тариф 400 Мбит/с и роутер",
+          orbMode: "voice",
+          messages: [
+            { who: "agent", time: "00:04", text: "Здравствуйте! Я голосовой помощник SkyNet. Подскажите адрес в Петербурге, проверю подключение." },
+            { who: "client", time: "00:14", text: "Привет, нужно провести интернет домой. Комендантский проспект, 34, корпус 1." },
+            { who: "agent", time: "00:22", text: "Отлично, дом подключён к нашей оптике. Сколько устройств планируете подключать и для каких задач?" },
+            { who: "client", time: "00:38", text: "Двое на удалёнке с видеозвонками, 4K-телевизор и два телефона." },
+            { who: "agent", time: "00:52", text: "Тогда лучше всего подойдёт «Хочу SkyNet 400» — первые 4 месяца по 575 ₽. Нужен гигабитный роутер Cudy WR3000 за 3 500 ₽?" },
+            { who: "client", time: "01:12", text: "Да, 400 подходит идеально. Роутер тоже давайте сразу от мастера, чтобы не ездить в магазин." },
+            { who: "agent", time: "01:17", text: "Добавил роутер к заявке. Когда вам удобно принять монтажника — завтра днём или после 18:00?" }
+          ],
+          flags: [
+            { status: "done", note: "Подключение" },
+            { status: "done", note: "Оптика есть" },
+            { status: "done", note: "5 устройств · 4K" },
+            { status: "active", note: "400 + Cudy WR3000" },
+            { status: "pending", note: "Выбор слота" }
+          ],
+          tariffs: {
+            mode: "ranked",
+            items: [
+              { name: "Хочу SkyNet 400", price: "400 Мбит/с · 575 ₽", bars: 5, cue: "Подтверждён клиентом" },
+              { name: "Хочу SkyNet 100", price: "100 Мбит/с · 325 ₽", bars: 3 },
+              { name: "SkyNet 1000", price: "1000 Мбит/с · от 2 000 ₽", bars: 1 }
+            ]
+          },
+          manager: {
+            dot: "#38bdf8", statusText: "Собрано 4 из 5",
+            rows: [
+              { k: "Адрес", v: "Комендантский пр., 34к1" },
+              { k: "Услуга", v: "Интернет + настройка Wi-Fi" },
+              { k: "Тариф", v: "Хочу SkyNet 400 · 575 ₽/мес" },
+              { k: "Роутер", v: "Cudy WR3000 · 3 500 ₽" },
+              { k: "Контакт", v: "+7 (921) 482-19-04 · слот уточняется" },
+              { k: "Комментарий", v: "Привезти роутер сразу с мастером" }
+            ],
+            summary: "Клиент подтвердил тариф 400 и покупку роутера без навязывания гигабита. Осталось согласовать окно визита.",
+            cta: { tone: "primary", label: "Перехватить звонок", doneLabel: "В работе ✓" }
+          }
+        },
+        {
+          id: "success", key: "2", shortLabel: "Заявка собрана",
+          boardTitle: "Заявка собрана",
+          boardDesc: "Эталонный исход: все 5 этапов закрыты, свой роутер учтён.",
+          boardDot: "#5eead4",
+          meta: "+7 (911) 704-33-12 · 01:48",
+          headline: "Заявка полностью собрана",
+          orbMode: "success",
+          messages: [
+            { who: "agent", time: "00:05", text: "Здравствуйте! Помощник SkyNet. Подскажите ваш адрес и какой тариф интересует?" },
+            { who: "client", time: "00:18", text: "Улица Оптиков, 45, корпус 2, квартира 84. Хочу интернет на 400 мегабит, желательно сразу на полгода." },
+            { who: "agent", time: "00:34", text: "Дом в сети. Можем оформить абонемент на 6 месяцев со скидкой. Роутер у вас свой или нужен новый?" },
+            { who: "client", time: "00:52", text: "Роутер уже есть, с гигабитными портами." },
+            { who: "agent", time: "01:10", text: "Отлично, тогда новый не нужен. Фиксируем «Хочу SkyNet 400» и абонемент на 6 месяцев. Когда удобно принять мастера?" },
+            { who: "client", time: "01:28", text: "В субботу с 11:00 до 14:00, только не звоните раньше 10:30." },
+            { who: "agent", time: "01:42", text: "Записал субботу с 11 до 14 и пометку не звонить рано утром. СМС с заявкой уже отправил!" },
+            { who: "system", tone: "success", text: "Заявка #SN-84920 сформирована" }
+          ],
+          flags: [
+            { status: "done", note: "Абонемент 6 мес" },
+            { status: "done", note: "ул. Оптиков, 45к2" },
+            { status: "done", note: "3 устройства, 4K" },
+            { status: "done", note: "400 · свой роутер" },
+            { status: "done", note: "Сб 11:00–14:00" }
+          ],
+          tariffs: {
+            mode: "ranked",
+            items: [
+              { name: "Хочу SkyNet 400", price: "400 Мбит/с · абонемент", bars: 5, cue: "Оформлен в заявке" },
+              { name: "SkyNet 1000", price: "1000 Мбит/с · от 2 000 ₽", bars: 2 },
+              { name: "Хочу SkyNet 100", price: "100 Мбит/с · 325 ₽", bars: 1 }
+            ]
+          },
+          manager: {
+            dot: "#5eead4", statusText: "Готово к CRM",
+            rows: [
+              { k: "Адрес", v: "ул. Оптиков, 45к2, кв. 84" },
+              { k: "Услуга", v: "Интернет · абонемент 6 мес" },
+              { k: "Тариф", v: "Хочу SkyNet 400" },
+              { k: "Роутер", v: "Свой гигабитный" },
+              { k: "Контакт", v: "+7 (911) 704-33-12 · Сб 11:00–14:00" },
+              { k: "Комментарий", v: "Не звонить раньше 10:30" }
+            ],
+            summary: "Агент проверил гигабитность домашнего роутера, не стал навязывать покупку и закрыл абонемент на полгода.",
+            cta: { tone: "primary", label: "Передать в CRM", doneLabel: "Передано в CRM ✓" }
+          }
+        },
+        {
+          id: "dropped", key: "3", shortLabel: "Клиент сбросил",
+          boardTitle: "Клиент сбросил звонок",
+          boardDesc: "Обрыв на 01:18 после цены роутера 3 500 ₽ — разбор причины.",
+          boardDot: "#a78bfa",
+          meta: "+7 (952) 319-88-40 · 01:18",
+          headline: "Клиент сбросил вызов при обсуждении роутера",
+          orbMode: "calm_warn",
+          messages: [
+            { who: "agent", time: "00:04", text: "Здравствуйте! Голосовой помощник SkyNet. Подскажите ваш адрес для проверки подключения?" },
+            { who: "client", time: "00:18", text: "Проспект Просвещения, 62, квартира 210." },
+            { who: "agent", time: "00:28", text: "Дом подключён к оптике. Сколько устройств будет пользоваться сетью?" },
+            { who: "client", time: "00:41", text: "Ноутбук, ТВ-приставка и два телефона." },
+            { who: "agent", time: "00:54", text: "Подойдёт «Хочу SkyNet 400» по 575 ₽. Плюс понадобится роутер Cudy WR3000 — он стоит 3 500 ₽ разово." },
+            { who: "client", time: "01:14", text: "Ого, три с половиной сразу… ладно, я подумаю…" },
+            { who: "system", tone: "warn", text: "Абонент положил трубку · 01:18" }
+          ],
+          flags: [
+            { status: "done", note: "Подключение" },
+            { status: "done", note: "пр. Просвещения, 62" },
+            { status: "done", note: "4 устройства" },
+            { status: "stopped", note: "Сброс на 3 500 ₽" },
+            { status: "pending", note: "Не собрано" }
+          ],
+          tariffs: {
+            mode: "ranked",
+            items: [
+              { name: "Хочу SkyNet 400", price: "400 Мбит/с · 575 ₽", bars: 4, cue: "Не успел подтвердить" },
+              { name: "Хочу SkyNet 100", price: "100 Мбит/с · 325 ₽", bars: 3 },
+              { name: "SkyNet 1000", price: "1000 Мбит/с · от 2 000 ₽", bars: 1 }
+            ]
+          },
+          manager: {
+            dot: "#c4b5fd", statusText: "Сброс на 4-м шаге",
+            rows: [
+              { k: "Адрес", v: "пр. Просвещения, 62, кв. 210" },
+              { k: "Услуга", v: "Домашний интернет" },
+              { k: "Тариф", v: "Хочу SkyNet 400 (предварительно)" },
+              { k: "Роутер", v: "Сброс при озвучивании 3 500 ₽", tone: "warn" },
+              { k: "Контакт", v: "+7 (952) 319-88-40 · слот не выбран", tone: "muted" },
+              { k: "Комментарий", v: "«Три с половиной сразу… подумаю»" }
+            ],
+            summary: "Агент назвал разовую цену 3 500 ₽ без варианта рассрочки. Перезвоните в течение 15 минут с рассрочкой или тарифом за 325 ₽.",
+            cta: { tone: "primary", label: "Перезвонить с оффером", doneLabel: "Перезвон назначен ✓" }
+          }
+        },
+        {
+          id: "escalation", key: "4", shortLabel: "Эскалация",
+          boardTitle: "Эскалация оператору",
+          boardDesc: "Конфликт по повторной аварии — агент уступает человеку.",
+          boardDot: "#fb7185",
+          meta: "+7 (904) 611-05-77 · 00:58",
+          headline: "Требуется оператор — повторная авария",
+          orbMode: "danger",
+          messages: [
+            { who: "agent", time: "00:05", text: "Здравствуйте! Подскажите ваш вопрос или адрес?" },
+            { who: "client", time: "00:18", isTense: true, text: "Второй день вечером пропадает интернет на Будапештской, 19! Роутер уже перезагружал, соедините с человеком!" },
+            { who: "agent", time: "00:34", text: "Понимаю и не задерживаю стандартными проверками. Передаю адрес и историю дежурному инженеру." },
+            { who: "client", time: "00:46", isTense: true, text: "Хорошо, жду на линии." },
+            { who: "system", tone: "danger", text: "Перевод оператору · абонент на линии" }
+          ],
+          flags: [
+            { status: "done", note: "Инцидент" },
+            { status: "done", note: "ул. Будапештская, 19" },
+            { status: "escalated", note: "Запрос человека" },
+            { status: "pending", note: "Передано" },
+            { status: "pending", note: "Передано" }
+          ],
+          tariffs: {
+            mode: "notice",
+            text: "Подбор тарифа отключён — обращение действующего абонента по аварии."
+          },
+          manager: {
+            dot: "#fda4af", statusText: "Срочный перехват",
+            rows: [
+              { k: "Адрес", v: "ул. Будапештская, 19" },
+              { k: "Услуга", v: "Техподдержка · вечерние обрывы", tone: "danger" },
+              { k: "Тариф", v: "Не применимо", tone: "muted" },
+              { k: "Роутер", v: "Клиент уже перезагружал" },
+              { k: "Контакт", v: "+7 (904) 611-05-77 · на линии", tone: "danger" },
+              { k: "Комментарий", v: "Раздражение из-за повторного сбоя" }
+            ],
+            summary: "Агент распознал негатив за 1 реплику и не стал просить повторно перезагружать роутер. Сразу проверьте домовой свич на Будапештской, 19.",
+            cta: { tone: "danger", label: "Перехватить звонок", doneLabel: "Звонок перехвачен ✓" }
+          }
+        },
+        {
+          id: "no_coverage", key: "5", shortLabel: "Нет покрытия",
+          boardTitle: "Вне зоны покрытия",
+          boardDesc: "Дом не подключён к оптике — перевод в лист ожидания.",
+          boardDot: "#98a0b3",
+          meta: "+7 (921) 880-14-55 · 01:05",
+          headline: "Дом вне сети SkyNet — оформлен лист ожидания",
+          orbMode: "calm_warn",
+          messages: [
+            { who: "agent", time: "00:05", text: "Здравствуйте! Назовите ваш адрес, чтобы проверить возможность подключения SkyNet." },
+            { who: "client", time: "00:18", text: "Красное Село, улица Свободы, 18, частный сектор." },
+            { who: "agent", time: "00:32", text: "Проверил базу — дом пока не подключён к нашей оптике. Записать вас в лист ожидания?" },
+            { who: "client", time: "01:01", text: "Да, запишите, может протянут к лету." },
+            { who: "agent", time: "01:05", text: "Готово, передал контакт в отдел развития сети." }
+          ],
+          flags: [
+            { status: "done", note: "Подключение" },
+            { status: "stopped", note: "Нет оптики" },
+            { status: "pending", note: "Пропущено" },
+            { status: "pending", note: "Пропущено" },
+            { status: "done", note: "Лист ожидания" }
+          ],
+          tariffs: {
+            mode: "notice",
+            text: "По адресу Красное Село, ул. Свободы, 18 нет линии SkyNet."
+          },
+          manager: {
+            dot: "#c4b5fd", statusText: "Лист ожидания",
+            rows: [
+              { k: "Адрес", v: "Красное Село, ул. Свободы, 18", tone: "warn" },
+              { k: "Услуга", v: "Лист ожидания (частный дом)" },
+              { k: "Тариф", v: "Недоступно", tone: "muted" },
+              { k: "Роутер", v: "—", tone: "muted" },
+              { k: "Контакт", v: "+7 (921) 880-14-55" },
+              { k: "Комментарий", v: "Готов ждать подключения к лету" }
+            ],
+            summary: "Биллинг вернул отсутствие оптики. Агент не стал обещать сроки и перевёл контакт в лист ожидания развития сети.",
+            cta: { tone: "primary", label: "В лист ожидания", doneLabel: "Добавлено ✓" }
+          }
+        },
+        {
+          id: "tech_error", key: "6", shortLabel: "Плохая связь",
+          boardTitle: "Сбой распознавания речи",
+          boardDesc: "Шум на линии (STT 42%) — перезвон без угадывания адреса.",
+          boardDot: "#a78bfa",
+          meta: "+7 (981) 205-71-90 · 00:44",
+          headline: "Помехи на линии — согласован перезвон",
+          orbMode: "calm_warn",
+          messages: [
+            { who: "agent", time: "00:04", text: "Здравствуйте! Голосовой помощник SkyNet. Подскажите ваш адрес?" },
+            { who: "client", time: "00:12", text: "Алло, я в метро захожу… улица Сав… [шум]… подключить…" },
+            { who: "agent", time: "00:22", text: "Плохо слышно из-за шума. Не буду угадывать адрес — перезвоним через 15 минут или пришлём СМС?" },
+            { who: "client", time: "00:36", text: "Лучше перезвоните через 15 минут." },
+            { who: "system", tone: "warn", text: "Точность речи 42% (порог 75%) · Автостоп" }
+          ],
+          flags: [
+            { status: "done", note: "Подключение" },
+            { status: "stopped", note: "STT 42% (шум)" },
+            { status: "pending", note: "Отложено" },
+            { status: "pending", note: "Отложено" },
+            { status: "done", note: "Через 15 мин" }
+          ],
+          tariffs: {
+            mode: "notice",
+            text: "Подбор на паузе — адрес не подтверждён из-за шума на линии."
+          },
+          manager: {
+            dot: "#c4b5fd", statusText: "Нужен перезвон",
+            rows: [
+              { k: "Адрес", v: "Фрагмент «улица Сав…» (не подтверждён)", tone: "warn" },
+              { k: "Услуга", v: "Новое подключение" },
+              { k: "Тариф", v: "На паузе", tone: "muted" },
+              { k: "Роутер", v: "—", tone: "muted" },
+              { k: "Контакт", v: "+7 (981) 205-71-90 · через 15 мин" },
+              { k: "Комментарий", v: "Звонил из метро, плохая слышимость" }
+            ],
+            summary: "Точность речи упала до 42% (порог 75%). Агент не записал ошибочный адрес и согласовал перезвон через 15 минут.",
+            cta: { tone: "primary", label: "Поставить перезвон", doneLabel: "Запланировано ✓" }
+          }
+        },
+        {
+          id: "idle", key: "7", shortLabel: "Ожидание",
+          boardTitle: "Ожидание звонка",
+          boardDesc: "Дежурный режим до поступления вызова.",
+          boardDot: "#64748b",
+          meta: "Линия 8 (812) 386-20-20 · 00:00",
+          headline: "Агент свободен и ждёт звонок",
+          orbMode: "idle",
+          messages: [],
+          flags: [
+            { status: "pending", note: "" },
+            { status: "pending", note: "" },
+            { status: "pending", note: "" },
+            { status: "pending", note: "" },
+            { status: "pending", note: "" }
+          ],
+          tariffs: {
+            mode: "notice",
+            text: "Три тарифа SkyNet появятся здесь по ходу диалога."
+          },
+          manager: {
+            dot: "#98a0b3", statusText: "Нет активного звонка",
+            rows: [
+              { k: "Адрес", v: "—", tone: "muted" },
+              { k: "Услуга", v: "—", tone: "muted" },
+              { k: "Тариф", v: "—", tone: "muted" },
+              { k: "Роутер", v: "—", tone: "muted" },
+              { k: "Контакт", v: "—", tone: "muted" },
+              { k: "Комментарий", v: "—", tone: "muted" }
+            ],
+            summary: "Как только поступит звонок, карточка заполнится автоматически и покажет итог для менеджера.",
+            cta: { tone: "primary", label: "Запустить демо-звонок", startDemo: true }
+          }
+        }
+      ];
+
+      const params = new URLSearchParams(window.location.search);
+      const state = {
+        theme: params.get("theme") === "light" ? "light" : "dark",
+        view: params.get("view") === "board" ? "board" : "single",
+        scenarioId: SCENARIOS.some(s => s.id === params.get("state")) ? params.get("state") : "active",
+        cleanMode: params.get("clean") === "1",
+        actionDone: {}
+      };
+
+      const el = {
+        html: document.documentElement,
+        tabSingle: document.getElementById("tabSingle"),
+        tabBoard: document.getElementById("tabBoard"),
+        btnDark: document.getElementById("btnDark"),
+        btnLight: document.getElementById("btnLight"),
+        singleView: document.getElementById("singleView"),
+        boardView: document.getElementById("boardView"),
+        scenarioBar: document.getElementById("scenarioBar"),
+        callHeadline: document.getElementById("callHeadline"),
+        callMeta: document.getElementById("callMeta"),
+        transcriptFeed: document.getElementById("transcriptFeed"),
+        flagsCounter: document.getElementById("flagsCounter"),
+        flagsList: document.getElementById("flagsList"),
+        tariffBody: document.getElementById("tariffBody"),
+        managerStatus: document.getElementById("managerStatus"),
+        managerTable: document.getElementById("managerTable"),
+        aiDiagnosisText: document.getElementById("aiDiagnosisText"),
+        primaryActionBtn: document.getElementById("primaryActionBtn"),
+        copySummaryBtn: document.getElementById("copySummaryBtn"),
+        boardGrid: document.getElementById("boardGrid"),
+        btnReturnSingle: document.getElementById("btnReturnSingle"),
+        cleanModeBtn: document.getElementById("cleanModeBtn"),
+        orbCanvas: document.getElementById("orbCanvas")
+      };
+
+      // ─── React Bits Sound Lab–Inspired Glass Silk-Wave Orb ─────────────────
+      const orbEngine = (() => {
+        const ctx = el.orbCanvas.getContext("2d");
+        const size = el.orbCanvas.width; // 488 (2x Retina)
+        const cx = size / 2;
+        const cy = size / 2;
+        const R = 220;
+        let mode = "voice";
+        let t = 1.45; // Rich sculptural S-curve on frame 0
+        let burst = 0;
+        let hoverEnergy = 0;
+        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        const PALETTES = {
+          voice: {
+            rim: "rgba(218, 232, 248, 0.42)",
+            rimLight: "rgba(56, 118, 184, 0.34)",
+            glow: "rgba(56, 189, 248, 0.14)",
+            back: ["#38bdf8", "#818cf8"],
+            mid: ["#94a3b8", "#a78bfa"],
+            front: ["#f8fafc", "#bae6fd"],
+            lightMid: ["#0284c7", "#6366f1"],
+            lightFront: ["#0369a1", "#4f46e5"],
+            speed: 0.026,
+            amp: 1.0
+          },
+          success: {
+            rim: "rgba(186, 246, 234, 0.42)",
+            rimLight: "rgba(15, 118, 110, 0.34)",
+            glow: "rgba(45, 212, 191, 0.14)",
+            back: ["#2dd4bf", "#38bdf8"],
+            mid: ["#5eead4", "#818cf8"],
+            front: ["#f0fdfa", "#99f6e4"],
+            lightMid: ["#0f766e", "#0284c7"],
+            lightFront: ["#0d9488", "#0369a1"],
+            speed: 0.018,
+            amp: 0.82
+          },
+          calm_warn: {
+            rim: "rgba(216, 212, 244, 0.36)",
+            rimLight: "rgba(109, 40, 217, 0.28)",
+            glow: "rgba(167, 139, 250, 0.12)",
+            back: ["#818cf8", "#64748b"],
+            mid: ["#a78bfa", "#94a3b8"],
+            front: ["#ede9fe", "#cbd5e1"],
+            lightMid: ["#6d28d9", "#475569"],
+            lightFront: ["#5b21b6", "#334155"],
+            speed: 0.014,
+            amp: 0.62
+          },
+          danger: {
+            rim: "rgba(253, 186, 200, 0.42)",
+            rimLight: "rgba(190, 18, 60, 0.34)",
+            glow: "rgba(251, 113, 133, 0.16)",
+            back: ["#fb7185", "#a855f7"],
+            mid: ["#fda4af", "#818cf8"],
+            front: ["#fff1f2", "#fecdd3"],
+            lightMid: ["#be123c", "#7c3aed"],
+            lightFront: ["#e11d48", "#9333ea"],
+            speed: 0.032,
+            amp: 1.15
+          },
+          idle: {
+            rim: "rgba(210, 218, 232, 0.32)",
+            rimLight: "rgba(71, 85, 105, 0.24)",
+            glow: "rgba(148, 163, 184, 0.08)",
+            back: ["#64748b", "#94a3b8"],
+            mid: ["#94a3b8", "#cbd5e1"],
+            front: ["#f1f5f9", "#cbd5e1"],
+            lightMid: ["#64748b", "#94a3b8"],
+            lightFront: ["#334155", "#64748b"],
+            speed: 0.011,
+            amp: 0.42
+          }
+        };
+
+        function drawSilkRibbon(cfg) {
+          const { phase, freqA, freqB, ampTop, ampBot, thickness, colors, alpha, blurPx, isLight } = cfg;
+          const steps = 90;
+          const topPts = [];
+          const botPts = [];
+
+          for (let i = 0; i <= steps; i++) {
+            const u = (i / steps) * 2 - 1; // -1..1 across sphere width
+            const x = cx + u * (R + 6);
+            // Smooth tapering towards left/right edges while keeping silky contact
+            const envelope = 0.22 + 0.78 * Math.pow(Math.cos(u * Math.PI * 0.48), 0.75);
+            const yCenter =
+              Math.sin(u * freqA + t * 1.15 + phase) * ampTop * envelope +
+              Math.cos(u * freqB - t * 0.85 + phase * 1.6) * ampBot * envelope;
+            const halfThick =
+              thickness * (0.35 + 0.65 * Math.pow(Math.cos(u * Math.PI * 0.46), 1.1)) *
+              (0.75 + 0.25 * Math.sin(u * 2.6 + t * 1.4 + phase));
+
+            topPts.push([x, cy + yCenter - halfThick]);
+            botPts.push([x, cy + yCenter + halfThick]);
+          }
+
+          ctx.save();
+          if (blurPx > 0 && "filter" in ctx) {
+            ctx.filter = `blur(${blurPx}px)`;
+          }
+          ctx.globalAlpha = alpha;
+          ctx.globalCompositeOperation = isLight ? "source-over" : "screen";
+
+          ctx.beginPath();
+          ctx.moveTo(topPts[0][0], topPts[0][1]);
+          for (let i = 1; i < topPts.length; i++) {
+            ctx.lineTo(topPts[i][0], topPts[i][1]);
+          }
+          for (let i = botPts.length - 1; i >= 0; i--) {
+            ctx.lineTo(botPts[i][0], botPts[i][1]);
+          }
+          ctx.closePath();
+
+          const grad = ctx.createLinearGradient(cx - R, cy - 80, cx + R, cy + 80);
+          grad.addColorStop(0, colors[0]);
+          grad.addColorStop(0.5, colors[1]);
+          grad.addColorStop(1, colors[0]);
+          ctx.fillStyle = grad;
+          ctx.fill();
+          ctx.restore();
+        }
+
+        function drawFrame() {
+          const p = PALETTES[mode] || PALETTES.voice;
+          const isLight = el.html.getAttribute("data-theme") === "light";
+          const energy = p.amp + burst * 0.75 + hoverEnergy * 0.22;
+
+          ctx.clearRect(0, 0, size, size);
+
+          // Subtle ambient outer aura
+          const outerGlow = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R * 1.18);
+          outerGlow.addColorStop(0, p.glow);
+          outerGlow.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = outerGlow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Clip inside circular glass sphere
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, 0, Math.PI * 2);
+          ctx.clip();
+
+          // Glass sphere interior gradient (React Bits Sound Lab dark glass / Porcelain crystal)
+          const bgGrad = ctx.createRadialGradient(cx, cy - R * 0.36, 12, cx, cy, R);
+          if (isLight) {
+            bgGrad.addColorStop(0, "#ffffff");
+            bgGrad.addColorStop(0.58, "#f0f5fc");
+            bgGrad.addColorStop(1, "#dbe6f5");
+          } else {
+            bgGrad.addColorStop(0, "#171c2b");
+            bgGrad.addColorStop(0.55, "#0d1019");
+            bgGrad.addColorStop(1, "#07090f");
+          }
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+          // 1. Wide atmospheric glow ribbon
+          drawSilkRibbon({
+            phase: 0.3,
+            freqA: 2.3,
+            freqB: 3.4,
+            ampTop: 42 * energy,
+            ampBot: 20 * energy,
+            thickness: 68 * (0.85 + energy * 0.25),
+            colors: isLight ? p.lightMid : p.back,
+            alpha: isLight ? 0.18 : 0.36,
+            blurPx: 26,
+            isLight
+          });
+
+          // 2. Secondary translucent lavender/slate silk wave (out of phase)
+          drawSilkRibbon({
+            phase: 2.2,
+            freqA: 2.8,
+            freqB: 4.1,
+            ampTop: 34 * energy,
+            ampBot: 16 * energy,
+            thickness: 44 * (0.8 + energy * 0.22),
+            colors: isLight ? p.lightMid : p.mid,
+            alpha: isLight ? 0.28 : 0.45,
+            blurPx: 14,
+            isLight
+          });
+
+          // 3. Primary luminous pearl-turquoise silk ribbon
+          drawSilkRibbon({
+            phase: 0.0,
+            freqA: 2.5,
+            freqB: 3.7,
+            ampTop: 40 * energy,
+            ampBot: 18 * energy,
+            thickness: 34 * (0.75 + energy * 0.25),
+            colors: isLight ? p.lightFront : p.front,
+            alpha: isLight ? 0.48 : 0.68,
+            blurPx: 8,
+            isLight
+          });
+
+          // 4. Crisp silky crest highlight along the ribbon core
+          drawSilkRibbon({
+            phase: 0.08,
+            freqA: 2.5,
+            freqB: 3.7,
+            ampTop: 40 * energy,
+            ampBot: 18 * energy,
+            thickness: 12,
+            colors: isLight ? ["#ffffff", p.lightFront[0]] : ["#ffffff", p.front[1]],
+            alpha: isLight ? 0.65 : 0.58,
+            blurPx: 2,
+            isLight
+          });
+
+          // Inner glass edge vignette + top specular crescent
+          const innerRim = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);
+          innerRim.addColorStop(0, "rgba(0,0,0,0)");
+          innerRim.addColorStop(0.84, "rgba(0,0,0,0)");
+          innerRim.addColorStop(1, isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.09)");
+          ctx.fillStyle = innerRim;
+          ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+          ctx.restore();
+
+          // Razor-thin luminous glass rim (React Bits Sound Lab signature)
+          const rimGrad = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
+          rimGrad.addColorStop(0, isLight ? p.rimLight : p.rim);
+          rimGrad.addColorStop(0.5, isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.12)");
+          rimGrad.addColorStop(1, isLight ? p.rimLight : p.rim);
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, 0, Math.PI * 2);
+          ctx.lineWidth = 2.2; // 1.1px at 2x Retina
+          ctx.strokeStyle = rimGrad;
+          ctx.stroke();
+        }
+
+        el.orbCanvas.addEventListener("mouseenter", () => { hoverEnergy = 1; });
+        el.orbCanvas.addEventListener("mouseleave", () => { hoverEnergy = 0; });
+        el.orbCanvas.addEventListener("click", () => { burst = 1; });
+
+        function tick() {
+          const p = PALETTES[mode] || PALETTES.voice;
+          t += p.speed + burst * 0.025;
+          burst *= 0.94;
+          if (burst < 0.005) burst = 0;
+          drawFrame();
+          if (!reduceMotion) requestAnimationFrame(tick);
+        }
+
+        drawFrame();
+        if (!reduceMotion) requestAnimationFrame(tick);
+
+        return {
+          setMode(next) {
+            mode = next || "voice";
+            drawFrame();
+          }
+        };
+      })();
+
+      function getCurrentSnapshot() {
+        return SCENARIOS.find(s => s.id === state.scenarioId) || SCENARIOS[0];
+      }
+
+      function setTheme(theme) {
+        state.theme = theme;
+        el.html.setAttribute("data-theme", theme);
+        el.btnDark.setAttribute("aria-pressed", String(theme === "dark"));
+        el.btnLight.setAttribute("aria-pressed", String(theme === "light"));
+        orbEngine.setMode(getCurrentSnapshot().orbMode);
+      }
+
+      function setView(view) {
+        state.view = view;
+        const isSingle = view === "single";
+        el.singleView.classList.toggle("is-hidden", !isSingle);
+        el.boardView.classList.toggle("is-hidden", isSingle);
+        el.tabSingle.setAttribute("aria-selected", String(isSingle));
+        el.tabBoard.setAttribute("aria-selected", String(!isSingle));
+      }
+
+      function renderScenarioBar() {
+        el.scenarioBar.innerHTML = SCENARIOS.map(sc => `
+          <button class="scenario-pill" data-scenario="${sc.id}" aria-pressed="${sc.id === state.scenarioId}">
+            <span class="scenario-key">${sc.key}</span>
+            <span>${sc.shortLabel}</span>
+          </button>
+        `).join("");
+      }
+
+      function renderHeader(snap) {
+        el.callHeadline.textContent = snap.headline;
+        el.callMeta.textContent = snap.meta;
+      }
+
+      function renderOrbAndTranscript(snap) {
+        orbEngine.setMode(snap.orbMode);
+
+        if (!snap.messages || snap.messages.length === 0) {
+          el.transcriptFeed.innerHTML = `<div class="empty-transcript">Ожидание входящего звонка</div>`;
+          return;
+        }
+
+        el.transcriptFeed.innerHTML = snap.messages.map(m => {
+          if (m.who === "system") {
+            return `<div class="system-line ${m.tone || "warn"}">${m.text}</div>`;
+          }
+          const whoLabel = m.who === "agent" ? "Агент" : "Клиент";
+          return `
+            <div class="msg-row ${m.who} ${m.isTense ? "is-tense" : ""}">
+              <div class="msg-meta"><span>${whoLabel}</span><span>${m.time}</span></div>
+              <div class="msg-bubble">${m.text}</div>
+            </div>
+          `;
+        }).join("");
+
+        // Snap immediately to latest messages so user scrolls upward naturally
+        requestAnimationFrame(() => {
+          el.transcriptFeed.scrollTop = el.transcriptFeed.scrollHeight;
+        });
+      }
+
+      function renderFlags(snap) {
+        const doneCount = snap.flags.filter(f => f.status === "done").length;
+        el.flagsCounter.textContent = `${doneCount} / ${snap.flags.length}`;
+
+        const glyphMap = { done: "✓", active: "●", stopped: "×", escalated: "!" };
+
+        el.flagsList.innerHTML = snap.flags.map((f, idx) => {
+          const glyph = glyphMap[f.status] || String(idx + 1);
+          return `
+            <div class="flag-row ${f.status}">
+              <div class="flag-left">
+                <span class="flag-glyph" aria-hidden="true">${glyph}</span>
+                <span class="flag-label">${FLAG_TITLES[idx]}</span>
+              </div>
+              <span class="flag-note">${f.note}</span>
+            </div>
+          `;
+        }).join("");
+      }
+
+      function renderTariffs(snap) {
+        const t = snap.tariffs;
+        if (t.mode === "notice") {
+          el.tariffBody.innerHTML = `<div class="tariff-notice">${t.text}</div>`;
+          return;
+        }
+
+        const pctMap = { 5: 92, 4: 78, 3: 54, 2: 34, 1: 20 };
+        const wordMap = { 5: "Идеально", 4: "Подходит", 3: "Средне", 2: "Слабее", 1: "Лишнее" };
+
+        function rowHtml(item, isLeader) {
+          const pct = pctMap[item.bars] || 20;
+          const tier = item.bars >= 4 ? "tier-high" : item.bars === 3 ? "tier-mid" : "tier-low";
+          const label = wordMap[item.bars] || "Вариант";
+          return `
+            <div class="tariff-row ${isLeader ? "is-leader" : ""} ${tier}" aria-label="${item.name} — ${label} (${pct}%)">
+              <div class="tariff-fill-bg" style="width:${pct}%;"></div>
+              <div class="tariff-top">
+                <div class="tariff-info">
+                  <div class="tariff-title-line">
+                    <span class="tariff-name">${item.name}</span>
+                    <span class="tariff-price">${item.price}</span>
+                  </div>
+                  ${isLeader && item.cue ? `<div class="tariff-cue">${item.cue}</div>` : ""}
+                </div>
+                <span class="fill-word">${label}</span>
+              </div>
+            </div>
+          `;
+        }
+
+        const [leader, ...runners] = t.items;
+        el.tariffBody.innerHTML = `
+          <div class="tariff-stack">
+            ${rowHtml(leader, true)}
+            ${runners.map(r => rowHtml(r, false)).join("")}
+          </div>
+        `;
+      }
+
+      function renderManager(snap) {
+        const m = snap.manager;
+        el.managerStatus.innerHTML = `
+          <span class="status-dot" style="background:${m.dot};"></span>
+          <span>${m.statusText}</span>
+        `;
+
+        el.managerTable.innerHTML = m.rows.map(r => {
+          const cls = r.tone === "muted" ? "is-muted" : r.tone === "warn" ? "is-warn" : r.tone === "danger" ? "is-danger" : "";
+          return `
+            <tr class="kv-row">
+              <td class="kv-key">${r.k}</td>
+              <td class="kv-val ${cls}">${r.v}</td>
+            </tr>
+          `;
+        }).join("");
+
+        el.aiDiagnosisText.textContent = m.summary;
+
+        const isDone = Boolean(state.actionDone[state.scenarioId]);
+
+        if (m.cta.startDemo) {
+          el.primaryActionBtn.className = "btn btn-primary";
+          el.primaryActionBtn.textContent = m.cta.label;
+        } else if (isDone) {
+          el.primaryActionBtn.className = "btn btn-success";
+          el.primaryActionBtn.textContent = m.cta.doneLabel;
+        } else {
+          el.primaryActionBtn.className = `btn ${m.cta.tone === "danger" ? "btn-danger" : "btn-primary"}`;
+          el.primaryActionBtn.textContent = m.cta.label;
+        }
+      }
+
+      function renderBoard() {
+        el.boardGrid.innerHTML = SCENARIOS.map((sc, idx) => {
+          const doneCount = sc.flags.filter(f => f.status === "done").length;
+          const tariff = sc.tariffs.mode === "ranked" ? sc.tariffs.items[0].name : "—";
+          const isWide = idx === SCENARIOS.length - 1;
+
+          return `
+            <article class="board-card ${isWide ? "is-wide" : ""}">
+              <div>
+                <div class="board-top">
+                  <span>0${idx + 1}</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;">
+                    <span style="width:8px;height:8px;border-radius:50%;background:${sc.boardDot};"></span>
+                    ${sc.manager.statusText}
+                  </span>
+                </div>
+                <h2 class="board-title">${sc.boardTitle}</h2>
+                <p class="board-desc">${sc.boardDesc}</p>
+              </div>
+
+              <div class="board-kv">
+                <div class="board-kv-row"><span>Сценарий</span><strong>${doneCount} / ${sc.flags.length}</strong></div>
+                <div class="board-kv-row"><span>Тариф</span><strong>${tariff}</strong></div>
+              </div>
+
+              <button class="btn btn-secondary btn-sm" data-open-scenario="${sc.id}">Открыть →</button>
+            </article>
+          `;
+        }).join("");
+      }
+
+      function render() {
+        const snap = getCurrentSnapshot();
+        renderScenarioBar();
+        renderHeader(snap);
+        renderOrbAndTranscript(snap);
+        renderFlags(snap);
+        renderTariffs(snap);
+        renderManager(snap);
+        renderBoard();
+      }
+
+      el.tabSingle.addEventListener("click", () => setView("single"));
+      el.tabBoard.addEventListener("click", () => setView("board"));
+      el.btnReturnSingle.addEventListener("click", () => setView("single"));
+      el.btnDark.addEventListener("click", () => setTheme("dark"));
+      el.btnLight.addEventListener("click", () => setTheme("light"));
+
+      el.scenarioBar.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-scenario]");
+        if (!btn) return;
+        state.scenarioId = btn.dataset.scenario;
+        render();
+      });
+
+      el.primaryActionBtn.addEventListener("click", () => {
+        const snap = getCurrentSnapshot();
+        if (snap.manager.cta.startDemo) {
+          state.scenarioId = "active";
+          render();
+          return;
+        }
+        state.actionDone[state.scenarioId] = !state.actionDone[state.scenarioId];
+        render();
+      });
+
+      el.copySummaryBtn.addEventListener("click", async () => {
+        const snap = getCurrentSnapshot();
+        const lines = [
+          ...snap.manager.rows.map(r => `${r.k}: ${r.v}`),
+          `Итог: ${snap.manager.summary}`
+        ].join("\n");
+        try { if (navigator.clipboard) await navigator.clipboard.writeText(lines); } catch (_) {}
+        const prev = el.copySummaryBtn.textContent;
+        el.copySummaryBtn.textContent = "Скопировано ✓";
+        setTimeout(() => { el.copySummaryBtn.textContent = prev; }, 1500);
+      });
+
+      el.boardGrid.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-open-scenario]");
+        if (!btn) return;
+        state.scenarioId = btn.dataset.openScenario;
+        setView("single");
+        render();
+      });
+
+      const EYE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+      const EYE_OFF_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+      function setCleanMode(enabled) {
+        state.cleanMode = Boolean(enabled);
+        document.body.classList.toggle("is-clean-mode", state.cleanMode);
+        el.cleanModeBtn.setAttribute("aria-pressed", String(state.cleanMode));
+        if (state.cleanMode) {
+          setView("single");
+          el.cleanModeBtn.innerHTML = EYE_ICON;
+          el.cleanModeBtn.setAttribute("aria-label", "Показать панель состояний");
+          el.cleanModeBtn.title = "Показать панель состояний (H)";
+        } else {
+          el.cleanModeBtn.innerHTML = EYE_OFF_ICON;
+          el.cleanModeBtn.setAttribute("aria-label", "Скрыть панель состояний и показать полный экран");
+          el.cleanModeBtn.title = "Скрыть панель состояний (H)";
+        }
+      }
+
+      el.cleanModeBtn.addEventListener("click", () => {
+        setCleanMode(!state.cleanMode);
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+        if (e.key === "h" || e.key === "H" || e.key === "р" || e.key === "Р") {
+          setCleanMode(!state.cleanMode);
+          return;
+        }
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < SCENARIOS.length) {
+          state.scenarioId = SCENARIOS[idx].id;
+          setView("single");
+          render();
+        }
+      });
+
+      setTheme(state.theme);
+      setView(state.view);
+      setCleanMode(state.cleanMode);
+      render();
+    })();
+  </script>
+</body>
+</html>
