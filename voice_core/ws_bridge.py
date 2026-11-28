@@ -100,6 +100,8 @@ class BrowserAudioSession:
         frame_interval_s: float = 0.020,
         burst_frames: int = 8,
         on_frame_sent: Callable[[bytes], None] | None = None,
+        on_speaking_change: Callable[[bool], None] | None = None,
+        on_utterance_complete: Callable[[float], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.websocket = websocket
@@ -108,6 +110,8 @@ class BrowserAudioSession:
         self.frame_interval_s = frame_interval_s
         self.burst_frames = max(0, burst_frames)
         self.on_frame_sent = on_frame_sent
+        self.on_speaking_change = on_speaking_change
+        self.on_utterance_complete = on_utterance_complete
         self._out_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1500)
         self._pcm_buf = bytearray()
         self._ws_send_lock = asyncio.Lock()
@@ -116,7 +120,25 @@ class BrowserAudioSession:
         self.utterance_streaming_done = True
         self._barge_in_flushed = False
         self.speaking_is_filler = False
+        self._notified_speaking = False
+        self._completion_fired = False
         self._closed = False
+
+    def _notify_speaking(self, speaking: bool) -> None:
+        if speaking != self._notified_speaking:
+            self._notified_speaking = speaking
+            if self.on_speaking_change is not None:
+                with suppress(Exception):
+                    self.on_speaking_change(speaking)
+
+    def _maybe_complete_utterance(self) -> None:
+        if self.utterance_streaming_done and self._out_queue.empty() and not self._completion_fired:
+            self._completion_fired = True
+            self._notify_speaking(False)
+            if not self._barge_in_flushed and self.on_utterance_complete is not None:
+                ratio = self.current_heard_ratio() if self.utterance_enqueued_frames else 1.0
+                with suppress(Exception):
+                    self.on_utterance_complete(ratio)
 
     @property
     def is_speaking(self) -> bool:
@@ -139,10 +161,13 @@ class BrowserAudioSession:
         self.utterance_sent_frames = 0
         self.utterance_streaming_done = False
         self._barge_in_flushed = False
+        self._completion_fired = False
         self.speaking_is_filler = is_filler
+        self._notify_speaking(True)
 
     def mark_utterance_enqueued_complete(self) -> None:
         self.utterance_streaming_done = True
+        self._maybe_complete_utterance()
 
     async def enqueue_pcm16(self, pcm_bytes: bytes) -> None:
         if self._closed or not pcm_bytes:
@@ -169,7 +194,9 @@ class BrowserAudioSession:
         self._pcm_buf.clear()
         self.utterance_streaming_done = True
         self._barge_in_flushed = True
+        self._completion_fired = True
         self.speaking_is_filler = False
+        self._notify_speaking(False)
         frames: list[bytes] = []
         while not self._out_queue.empty():
             try:
@@ -221,6 +248,8 @@ class BrowserAudioSession:
                     self.utterance_sent_frames += 1
                     if self.on_frame_sent is not None:
                         self.on_frame_sent(frame)
+        if self._out_queue.empty():
+            self._maybe_complete_utterance()
 
     async def run_outbound_loop(self) -> None:
         burst_count = 0
@@ -241,6 +270,7 @@ class BrowserAudioSession:
                 if self._out_queue.empty():
                     burst_count = 0
                     next_deadline = time.monotonic()
+                    self._maybe_complete_utterance()
                 elif self.pace_outbound and burst_count >= self.burst_frames:
                     if burst_count == self.burst_frames:
                         next_deadline = time.monotonic() + self.frame_interval_s
@@ -256,6 +286,7 @@ class BrowserAudioSession:
 
     def close(self) -> None:
         self._closed = True
+        self._notify_speaking(False)
         self._pcm_buf.clear()
         with suppress(asyncio.QueueFull):
             self._out_queue.put_nowait(b"")
@@ -373,7 +404,9 @@ class VoiceSessionOrchestrator:
             session.begin_utterance(is_filler=is_filler)
         else:
             session._barge_in_flushed = False
+            session._completion_fired = False
             session.speaking_is_filler = is_filler
+            session._notify_speaking(True)
         await session.enqueue_pcm16(pcm)
         await session.flush_phrase_tail()
         session.mark_utterance_enqueued_complete()
@@ -405,10 +438,13 @@ class VoiceSessionOrchestrator:
             session.begin_utterance(is_filler=False)
         else:
             session._barge_in_flushed = False
+            session._completion_fired = False
             session.speaking_is_filler = False
+            session._notify_speaking(True)
 
         got_first = False
         notified = False
+        cancelled = False
         try:
             async for chunk in self.tts.stream_pcm16(text, previous_text=previous_text):
                 if not chunk:
@@ -428,6 +464,7 @@ class VoiceSessionOrchestrator:
             await session.flush_phrase_tail()
             session.mark_utterance_enqueued_complete()
         except asyncio.CancelledError:
+            cancelled = True
             session.mark_utterance_enqueued_complete()
             raise
         except Exception as exc:
@@ -439,7 +476,7 @@ class VoiceSessionOrchestrator:
                     session.soft_flush_outbound(keep_frames=4, fade_frames=4)
                 session.speaking_is_filler = False
                 session.mark_utterance_enqueued_complete()
-                if not notified and on_first_audio is not None:
+                if not cancelled and not notified and on_first_audio is not None:
                     with suppress(Exception):
                         on_first_audio(None, False)
 
@@ -460,18 +497,10 @@ class VoiceSessionOrchestrator:
             if self.call_logs_dir is not None
             else None
         )
-        session = BrowserAudioSession(
-            session_id,
-            websocket,
-            pace_outbound=self.pace_outbound,
-            on_frame_sent=recorder.record_outbound if recorder else None,
-        )
-        session_dsp = BrowserOutboundDSP(sample_rate=self.dsp.sample_rate, enabled=self.dsp.enabled)
-        outbound_task = asyncio.create_task(session.run_outbound_loop())
-        turn_lock = asyncio.Lock()
-        turn_queue: asyncio.Queue[tuple[str, str, int, asyncio.Task[Any] | None, str]] = asyncio.Queue()
+        stt_stream: Any = None
         speak_task: asyncio.Task[None] | None = None
         last_agent_reply = ""
+        active_reply_for_delivery = ""
         last_ticket: TicketRecord | None = None
         last_audit: AuditReport | None = None
         user_activity_seq = 0
@@ -487,6 +516,39 @@ class VoiceSessionOrchestrator:
         saw_held_partial = False
         endpoint_ms = 460 if getattr(self.smart_turn, "available", False) else 520
 
+        def _set_agent_speaking(speaking: bool) -> None:
+            if stt_stream is not None and hasattr(stt_stream, "set_agent_speaking"):
+                with suppress(Exception):
+                    stt_stream.set_agent_speaking(bool(speaking))
+
+        def _consume_delivered_reply(heard_ratio: float) -> None:
+            nonlocal active_reply_for_delivery
+            pending_text = active_reply_for_delivery
+            if not pending_text:
+                return
+            active_reply_for_delivery = ""
+            if hasattr(self.engine, "mark_reply_delivered"):
+                with suppress(Exception):
+                    self.engine.mark_reply_delivered(session_id, pending_text, heard_ratio)
+
+        def _on_utterance_complete(heard_ratio: float) -> None:
+            if session.speaking_is_filler:
+                return
+            _consume_delivered_reply(heard_ratio)
+
+        session = BrowserAudioSession(
+            session_id,
+            websocket,
+            pace_outbound=self.pace_outbound,
+            on_frame_sent=recorder.record_outbound if recorder else None,
+            on_speaking_change=_set_agent_speaking,
+            on_utterance_complete=_on_utterance_complete,
+        )
+        session_dsp = BrowserOutboundDSP(sample_rate=self.dsp.sample_rate, enabled=self.dsp.enabled)
+        outbound_task = asyncio.create_task(session.run_outbound_loop())
+        turn_lock = asyncio.Lock()
+        turn_queue: asyncio.Queue[tuple[str, str, int, asyncio.Task[Any] | None, str]] = asyncio.Queue()
+
         def _log_rec(kind: str, payload: dict[str, Any]) -> None:
             if recorder is not None:
                 recorder.log_event(kind, payload)
@@ -497,9 +559,13 @@ class VoiceSessionOrchestrator:
                 speak_task.cancel()
 
         async def _stop_speaking_for_barge_in(*, mark_interrupted: bool = True, reason: str = "voice") -> None:
+            nonlocal active_reply_for_delivery
             if not session.is_speaking:
                 return
             was_filler = session.speaking_is_filler
+            had_pending_reply = bool(active_reply_for_delivery)
+            if not was_filler or had_pending_reply:
+                active_reply_for_delivery = ""
             _cancel_speaking_task()
             dropped, heard_ratio = session.soft_flush_outbound()
             _log_rec("barge_in", {
@@ -510,8 +576,8 @@ class VoiceSessionOrchestrator:
             })
             with suppress(Exception):
                 await session.send_event(WsServerEvent(type="ready", payload={"barge_in_flush": True}))
-            if mark_interrupted and not was_filler:
-                self.engine.mark_interrupted(session_id, heard_ratio)
+            if mark_interrupted and (not was_filler or had_pending_reply):
+                self.engine.mark_interrupted(session_id, 0.0 if was_filler else heard_ratio)
 
         async def _start_speaking(
             text: str,
@@ -571,7 +637,7 @@ class VoiceSessionOrchestrator:
             append_after_filler: bool = False,
             turn_latency_ms: float | None = None,
         ) -> None:
-            nonlocal last_agent_reply, last_ticket, last_audit
+            nonlocal last_agent_reply, active_reply_for_delivery, last_ticket, last_audit
             ctx = self.engine.get_context(session_id)
             extractor = getattr(self.engine, "extractor", None)
             prev_ext_seq = getattr(session, "_last_extract_seq", 0)
@@ -633,12 +699,19 @@ class VoiceSessionOrchestrator:
                 last_audit = result.audit
                 _log_rec("audit_report", {"score": result.audit.score, "passed": result.audit.passed_all_critical})
                 await session.send_event(WsServerEvent(type="audit_report", payload=result.audit.model_dump()))
+            def _on_speaking_first_audio(tts_ttfb_ms: float | None, got_audio: bool) -> None:
+                if turn_latency_ms is not None:
+                    _record_turn_timing(tts_ttfb_ms, got_audio)
+                if not got_audio:
+                    _consume_delivered_reply(1.0)
+
+            active_reply_for_delivery = result.reply_text
             from_cache = await _start_speaking(
                 result.reply_text,
                 cached_key=cached_key,
                 previous_text=previous_text or last_agent_reply,
                 append_after_filler=append_after_filler,
-                on_first_audio=_record_turn_timing if turn_latency_ms is not None else None,
+                on_first_audio=_on_speaking_first_audio,
             )
             _log_rec("agent_reply", {
                 "text": result.reply_text,
@@ -720,6 +793,15 @@ class VoiceSessionOrchestrator:
                 has_tx = _engine_supports_snapshot(self.engine)
                 snap = self.engine.snapshot_session(session_id) if (source == "stt" and has_tx) else None
 
+                if (
+                    active_reply_for_delivery
+                    and not session.speaking_is_filler
+                    and not session._barge_in_flushed
+                    and (source == "text" or not session.is_speaking or session.current_heard_ratio() >= 0.80)
+                ):
+                    ratio = 1.0 if (source == "text" or not session.is_speaking) else session.current_heard_ratio()
+                    _consume_delivered_reply(ratio)
+
                 try:
                     pre_extracted: Any = None
                     if pre_extract_task is not None:
@@ -784,7 +866,7 @@ class VoiceSessionOrchestrator:
                 turn_ms = round((loop.time() - t_start) * 1000, 1)
                 await _emit_result(
                     res,
-                    previous_text=played_filler_text or last_agent_reply,
+                    previous_text=last_agent_reply,
                     append_after_filler=bool(filler_played and played_filler_text and session.speaking_is_filler),
                     turn_latency_ms=turn_ms,
                 )
@@ -1138,6 +1220,7 @@ class VoiceSessionOrchestrator:
             _cancel_activity_guard()
             _cancel_speculative_extract()
             _cancel_speaking_task()
+            _set_agent_speaking(False)
             if speak_task is not None:
                 with suppress(BaseException):
                     await speak_task

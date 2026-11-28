@@ -225,3 +225,162 @@ def test_barge_in_single_fire_and_filler_never_swallows_yes():
     assert sess.is_speaking is True
     sess.soft_flush_outbound(keep_frames=12, fade_frames=4)
     assert sess.is_speaking is False
+
+
+def test_ws_bridge_wires_echo_duck_offer_delivery_and_previous_text(monkeypatch, tmp_path):
+    """Integration seam test: set_agent_speaking, mark_reply_delivered after playback, and non-filler previous_text."""
+    import json
+    from contracts.interfaces import SttEvent
+    from dialog.engine import MarinaDialogEngine
+    from dialog.flows import FILLER_PHRASES
+    from skynet_domain.storage import SkyNetStorage
+    import voice_core.ws_bridge as ws_bridge
+    from voice_core.ws_bridge import VoiceSessionOrchestrator
+
+    class _RecordingSttStream:
+        instances: list[_RecordingSttStream] = []
+
+        def __init__(self, engine, **kwargs) -> None:
+            self.engine = engine
+            self.speaking_events: list[bool] = []
+            self._queue: asyncio.Queue[SttEvent | None] = asyncio.Queue()
+            self._closed = False
+            _RecordingSttStream.instances.append(self)
+
+        def set_agent_speaking(self, speaking: bool) -> None:
+            self.speaking_events.append(bool(speaking))
+
+        async def connect(self) -> None:
+            return None
+
+        async def send_pcm16(self, pcm_bytes: bytes) -> None:
+            return None
+
+        async def flush(self) -> None:
+            return None
+
+        async def events(self):
+            while True:
+                ev = await self._queue.get()
+                if ev is None:
+                    return
+                yield ev
+
+        async def close(self) -> None:
+            if not self._closed:
+                self._closed = True
+                await self._queue.put(None)
+
+    class _FakeWs:
+        def __init__(self) -> None:
+            self.inbound: asyncio.Queue[dict] = asyncio.Queue()
+            self.events: list[dict] = []
+            self.reply_event = asyncio.Event()
+
+        async def accept(self) -> None:
+            return None
+
+        async def send_text(self, data: str) -> None:
+            ev = json.loads(data)
+            self.events.append(ev)
+            if ev.get("type") == "agent_reply":
+                self.reply_event.set()
+
+        async def send_bytes(self, data: bytes) -> None:
+            return None
+
+        async def receive(self) -> dict:
+            return await self.inbound.get()
+
+        def disconnect(self, code: int = 1000) -> None:
+            self.inbound.put_nowait({"type": "websocket.disconnect", "code": code})
+
+    class _RecordingTts(ElevenLabsTTS):
+        def __init__(self) -> None:
+            super().__init__(api_key="fake-key")
+            self.previous_texts: list[str] = []
+
+        async def warmup(self) -> None:
+            return None
+
+        async def stream_pcm16(self, text: str, *, previous_text: str = ""):
+            self.previous_texts.append(previous_text)
+            self.last_ttfb_ms = 25.0
+            yield struct.pack("<640h", *([1500, -1500] * 320))
+
+    monkeypatch.setattr(ws_bridge, "LocalOnnxSttStream", _RecordingSttStream)
+    _RecordingSttStream.instances.clear()
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "seam.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        tts = _RecordingTts()
+        cache = AudioPhraseCache()
+        # Populate a cached greeting + one filler so filler path + non-filler previous_text are exercised
+        filler_phrase = FILLER_PHRASES["check_address"][0]
+        filler_pcm = struct.pack("<1920h", *([1200, -1200] * 960))
+        cache.put("greeting", filler_pcm[:640], rms=1200.0)
+        cache.put(f"check_address:{filler_phrase}", filler_pcm, rms=1200.0)
+
+        orch = VoiceSessionOrchestrator(
+            engine=engine,
+            tts=tts,
+            phrase_cache=cache,
+            pace_outbound=False,
+            filler_delay_s=0.05,
+        )
+        ws = _FakeWs()
+        task = asyncio.create_task(orch.handle_websocket("seam-s1", ws, caller_id="+79990009988"))  # type: ignore[arg-type]
+        try:
+            # 1. Cached greeting plays and drains -> set_agent_speaking toggles True then False
+            await asyncio.wait_for(ws.reply_event.wait(), timeout=2.0)
+            ws.reply_event.clear()
+            await asyncio.sleep(0.08)
+            stt_inst = _RecordingSttStream.instances[-1]
+            assert True in stt_inst.speaking_events
+            assert stt_inst.speaking_events[-1] is False
+
+            # 2. Slow turn triggers filler, then real TTS reply streams; previous_text must NEVER be filler text
+            orig_process = engine.process_turn
+
+            async def delayed_process(session_id: str, user_text: str, *, on_filler=None, **kwargs):
+                if on_filler is not None:
+                    await on_filler("check_address")
+                await asyncio.sleep(0.07)
+                return await orig_process(session_id, user_text, on_filler=on_filler, **kwargs)
+
+            engine.process_turn = delayed_process  # type: ignore[method-assign]
+            stt_inst._queue.put_nowait(
+                SttEvent(
+                    text="Комендантский проспект 17 корпус 1, работаем из дома вдвоём, порекомендуйте тариф.",
+                    is_final=True,
+                    speech_final=True,
+                )
+            )
+            await asyncio.wait_for(ws.reply_event.wait(), timeout=2.5)
+            ws.reply_event.clear()
+            await asyncio.sleep(0.10)
+
+            assert tts.previous_texts, "Expected streamed TTS call"
+            assert tts.previous_texts[-1] not in FILLER_PHRASES["check_address"]
+
+            # 3. After full playback drain, mark_reply_delivered must have set pending_offer.delivered=True
+            ctx = engine.get_context("seam-s1")
+            assert ctx is not None
+            delivered = ctx.get_delivered_offer()
+            assert delivered is not None and delivered.delivered is True
+            assert delivered.kind == "tariff"
+
+            # 4. Now voice confirmation ("Да, оформляйте") unlocks conditions_confirmed via delivered offer!
+            engine.process_turn = orig_process  # type: ignore[method-assign]
+            stt_inst._queue.put_nowait(SttEvent(text="Да, оформляйте.", is_final=True, speech_final=True))
+            await asyncio.wait_for(ws.reply_event.wait(), timeout=2.5)
+            ws.reply_event.clear()
+            await asyncio.sleep(0.08)
+            assert engine.get_context("seam-s1").state.conditions_confirmed is True
+            assert stt_inst.speaking_events[-1] is False
+        finally:
+            ws.disconnect()
+            await asyncio.wait_for(task, timeout=2.0)
+
+    asyncio.run(_run())
