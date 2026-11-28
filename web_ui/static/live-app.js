@@ -110,10 +110,13 @@ const orbEngine = (() => {
   const cy = size / 2;
   const R = 220;
   let mode = "voice";
+  let activity = "idle";
+  let voiceSource = "idle";
   let t = 1.45;
   let burst = 0;
   let hoverEnergy = 0;
   let audioEnergy = 0;
+  let targetAudioEnergy = 0;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const PALETTES = {
@@ -179,6 +182,67 @@ const orbEngine = (() => {
     },
   };
 
+  function parseColor(str) {
+    if (typeof str !== "string") return [148, 163, 184, 1];
+    if (str.startsWith("#")) {
+      const hex = str.slice(1);
+      const n = hex.length === 3
+        ? hex.split("").map((c) => parseInt(c + c, 16))
+        : [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+      return [n[0], n[1], n[2], 1];
+    }
+    const m = str.match(/rgba?\(([^)]+)\)/i);
+    if (m) {
+      const parts = m[1].split(",").map((v) => parseFloat(v.trim()));
+      return [parts[0] || 0, parts[1] || 0, parts[2] || 0, parts[3] === undefined ? 1 : parts[3]];
+    }
+    return [148, 163, 184, 1];
+  }
+
+  function formatRgba(rgba, alphaBoost = 0) {
+    const a = Math.max(0, Math.min(1, rgba[3] + alphaBoost));
+    return `rgba(${Math.round(rgba[0])}, ${Math.round(rgba[1])}, ${Math.round(rgba[2])}, ${a.toFixed(3)})`;
+  }
+
+  function lerp(a, b, f) {
+    return a + (b - a) * f;
+  }
+
+  function lerpRgba(a, b, f) {
+    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f), lerp(a[3], b[3], f)];
+  }
+
+  function cloneParsedPalette(p) {
+    return {
+      rim: parseColor(p.rim),
+      rimLight: parseColor(p.rimLight),
+      glow: parseColor(p.glow),
+      back: p.back.map(parseColor),
+      mid: p.mid.map(parseColor),
+      front: p.front.map(parseColor),
+      lightMid: p.lightMid.map(parseColor),
+      lightFront: p.lightFront.map(parseColor),
+      speed: p.speed,
+      amp: p.amp,
+    };
+  }
+
+  const cur = cloneParsedPalette(PALETTES[mode]);
+
+  function stepPaletteInterpolation(factor) {
+    const target = cloneParsedPalette(PALETTES[mode] || PALETTES.voice);
+    cur.rim = lerpRgba(cur.rim, target.rim, factor);
+    cur.rimLight = lerpRgba(cur.rimLight, target.rimLight, factor);
+    cur.glow = lerpRgba(cur.glow, target.glow, factor);
+    cur.back = [lerpRgba(cur.back[0], target.back[0], factor), lerpRgba(cur.back[1], target.back[1], factor)];
+    cur.mid = [lerpRgba(cur.mid[0], target.mid[0], factor), lerpRgba(cur.mid[1], target.mid[1], factor)];
+    cur.front = [lerpRgba(cur.front[0], target.front[0], factor), lerpRgba(cur.front[1], target.front[1], factor)];
+    cur.lightMid = [lerpRgba(cur.lightMid[0], target.lightMid[0], factor), lerpRgba(cur.lightMid[1], target.lightMid[1], factor)];
+    cur.lightFront = [lerpRgba(cur.lightFront[0], target.lightFront[0], factor), lerpRgba(cur.lightFront[1], target.lightFront[1], factor)];
+    cur.speed = lerp(cur.speed, target.speed, factor);
+    cur.amp = lerp(cur.amp, target.amp, factor);
+  }
+
   function drawSilkRibbon(cfg) {
     const { phase, freqA, freqB, ampTop, ampBot, thickness, colors, alpha, blurPx, isLight } = cfg;
     const steps = 90;
@@ -224,18 +288,22 @@ const orbEngine = (() => {
   }
 
   function drawFrame() {
-    const p = PALETTES[mode] || PALETTES.voice;
     const isLight = el.html.getAttribute("data-theme") === "light";
-    const energy = p.amp + burst * 0.75 + hoverEnergy * 0.22 + audioEnergy * 0.95;
+    const thinkingRipple = activity === "thinking" ? 0.20 + 0.12 * Math.sin(t * 2.4) : 0;
+    const textSpeakingRipple =
+      activity === "speaking" && targetAudioEnergy < 0.08 ? 0.16 + 0.12 * Math.sin(t * 2.9) : 0;
+    const dynamicAudio = Math.max(audioEnergy, thinkingRipple, textSpeakingRipple);
+    const energy = cur.amp + burst * 0.75 + hoverEnergy * 0.22 + dynamicAudio * 0.98;
 
     ctx.clearRect(0, 0, size, size);
 
-    const outerGlow = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R * 1.18);
-    outerGlow.addColorStop(0, p.glow);
+    const auraRadius = R * (1.16 + dynamicAudio * 0.09 + burst * 0.05);
+    const outerGlow = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, auraRadius);
+    outerGlow.addColorStop(0, formatRgba(cur.glow, dynamicAudio * 0.11));
     outerGlow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = outerGlow;
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2);
+    ctx.arc(cx, cy, auraRadius, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.save();
@@ -256,6 +324,10 @@ const orbEngine = (() => {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
 
+    const backColors = (isLight ? cur.lightMid : cur.back).map((c) => formatRgba(c));
+    const midColors = (isLight ? cur.lightMid : cur.mid).map((c) => formatRgba(c));
+    const frontColors = (isLight ? cur.lightFront : cur.front).map((c) => formatRgba(c));
+
     drawSilkRibbon({
       phase: 0.3,
       freqA: 2.3,
@@ -263,7 +335,7 @@ const orbEngine = (() => {
       ampTop: 42 * energy,
       ampBot: 20 * energy,
       thickness: 68 * (0.85 + energy * 0.25),
-      colors: isLight ? p.lightMid : p.back,
+      colors: backColors,
       alpha: isLight ? 0.18 : 0.36,
       blurPx: 26,
       isLight,
@@ -276,7 +348,7 @@ const orbEngine = (() => {
       ampTop: 34 * energy,
       ampBot: 16 * energy,
       thickness: 44 * (0.8 + energy * 0.22),
-      colors: isLight ? p.lightMid : p.mid,
+      colors: midColors,
       alpha: isLight ? 0.28 : 0.45,
       blurPx: 14,
       isLight,
@@ -289,7 +361,7 @@ const orbEngine = (() => {
       ampTop: 40 * energy,
       ampBot: 18 * energy,
       thickness: 34 * (0.75 + energy * 0.25),
-      colors: isLight ? p.lightFront : p.front,
+      colors: frontColors,
       alpha: isLight ? 0.48 : 0.68,
       blurPx: 8,
       isLight,
@@ -301,8 +373,8 @@ const orbEngine = (() => {
       freqB: 3.7,
       ampTop: 40 * energy,
       ampBot: 18 * energy,
-      thickness: 12,
-      colors: isLight ? ["#ffffff", p.lightFront[0]] : ["#ffffff", p.front[1]],
+      thickness: 12 + dynamicAudio * 4,
+      colors: ["#ffffff", frontColors[isLight ? 0 : 1]],
       alpha: isLight ? 0.65 : 0.58,
       blurPx: 2,
       isLight,
@@ -316,14 +388,19 @@ const orbEngine = (() => {
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
     ctx.restore();
 
+    const rimBoost =
+      activity === "listening" && voiceSource === "client"
+        ? Math.min(0.42, dynamicAudio * 0.34)
+        : dynamicAudio * 0.20;
+    const rimEdge = formatRgba(isLight ? cur.rimLight : cur.rim, rimBoost);
     const rimGrad = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
-    rimGrad.addColorStop(0, isLight ? p.rimLight : p.rim);
+    rimGrad.addColorStop(0, rimEdge);
     rimGrad.addColorStop(0.5, isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.12)");
-    rimGrad.addColorStop(1, isLight ? p.rimLight : p.rim);
+    rimGrad.addColorStop(1, rimEdge);
 
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.2 + dynamicAudio * 0.9;
     ctx.strokeStyle = rimGrad;
     ctx.stroke();
   }
@@ -332,12 +409,19 @@ const orbEngine = (() => {
   el.orbCanvas.addEventListener("mouseleave", () => { hoverEnergy = 0; });
 
   function tick() {
-    const p = PALETTES[mode] || PALETTES.voice;
-    t += p.speed + burst * 0.025 + audioEnergy * 0.03;
-    burst *= 0.94;
-    audioEnergy *= 0.88;
-    if (burst < 0.005) burst = 0;
+    stepPaletteInterpolation(0.085);
+    if (targetAudioEnergy > audioEnergy) {
+      audioEnergy = lerp(audioEnergy, targetAudioEnergy, 0.38);
+    } else {
+      audioEnergy = lerp(audioEnergy, targetAudioEnergy, 0.12);
+    }
+    targetAudioEnergy *= 0.86;
+    if (targetAudioEnergy < 0.004) targetAudioEnergy = 0;
     if (audioEnergy < 0.004) audioEnergy = 0;
+
+    t += cur.speed + burst * 0.025 + audioEnergy * 0.038 + (activity === "thinking" ? 0.008 : 0);
+    burst *= 0.94;
+    if (burst < 0.005) burst = 0;
     drawFrame();
     if (!reduceMotion) requestAnimationFrame(tick);
   }
@@ -348,14 +432,25 @@ const orbEngine = (() => {
   return {
     setMode(next) {
       mode = next || "voice";
-      drawFrame();
+      if (reduceMotion) {
+        stepPaletteInterpolation(1);
+        drawFrame();
+      }
+    },
+    setActivity(nextActivity) {
+      activity = nextActivity || "idle";
+      if (activity === "idle") {
+        voiceSource = "idle";
+        targetAudioEnergy = 0;
+      }
     },
     pulse(strength = 0.8) {
       burst = Math.max(burst, Math.min(1.2, strength));
     },
-    setAudioLevel(rms) {
-      const scaled = Math.min(1, (Number(rms) || 0) * 5.2);
-      if (scaled > audioEnergy) audioEnergy = scaled;
+    setAudioLevel(rms, source = "agent") {
+      voiceSource = source || "agent";
+      const scaled = Math.pow(Math.min(1, (Number(rms) || 0) * 6.8), 0.72);
+      if (scaled > targetAudioEnergy) targetAudioEnergy = scaled;
     },
   };
 })();
@@ -368,15 +463,17 @@ const audio = new VoiceAudioEngine({
     }
   },
   onLevel({ micRms, playbackRms, playing }) {
-    orbEngine.setAudioLevel(playing ? playbackRms : micRms);
+    orbEngine.setAudioLevel(playing ? playbackRms : micRms, playing ? "agent" : "client");
     if (playing && live.voiceMode !== "speaking") {
       live.voiceMode = "speaking";
+      orbEngine.setActivity("speaking");
     }
   },
   onPlaybackState(playing, flushed) {
     if (playing) {
       clearTimeout(live.speakFallbackTimer);
       live.voiceMode = "speaking";
+      orbEngine.setActivity("speaking");
     } else {
       if (live.pendingPlaybackResolve) {
         const res = live.pendingPlaybackResolve;
@@ -385,6 +482,7 @@ const audio = new VoiceAudioEngine({
       }
       if (!flushed && live.connected) {
         live.voiceMode = "listening";
+        orbEngine.setActivity("listening");
       }
     }
   },
@@ -462,6 +560,9 @@ function setView(view) {
   el.boardView.classList.toggle("is-hidden", isSingle);
   el.tabSingle.setAttribute("aria-selected", String(isSingle));
   el.tabBoard.setAttribute("aria-selected", String(!isSingle));
+  if (!isSingle && el.boardGrid.children.length === 0) {
+    renderBoard();
+  }
 }
 
 function renderScenarioBar() {
@@ -489,36 +590,110 @@ function renderHeader(snap) {
   el.callMeta.textContent = snap.meta;
 }
 
+const renderedTranscriptState = {
+  scenarioId: null,
+  count: 0,
+  isEmpty: false,
+  lastInterim: "",
+};
+
+function createTranscriptNode(m, { animate = false } = {}) {
+  const div = document.createElement("div");
+  if (m.who === "system") {
+    div.className = `system-line ${m.tone || "warn"}${animate ? " is-entering" : ""}`;
+    div.textContent = m.text;
+    return div;
+  }
+  const whoLabel = m.who === "agent" ? "Марина · SkyNet" : "Клиент";
+  div.className = `msg-row ${m.who}${m.isTense ? " is-tense" : ""}${m.isInterim ? " is-interim" : ""}${animate ? " is-entering" : ""}`;
+  div.innerHTML = `
+    <div class="msg-meta"><span>${whoLabel}</span><span>${escapeHtml(m.time)}</span></div>
+    <div class="msg-bubble">${escapeHtml(m.text)}</div>
+  `;
+  return div;
+}
+
 function renderOrbAndTranscript(snap) {
   orbEngine.setMode(snap.orbMode);
+  if (snap.id === "live") {
+    orbEngine.setActivity(live.voiceMode);
+  } else {
+    orbEngine.setActivity(snap.orbMode === "idle" ? "idle" : "speaking");
+  }
 
-  if (!snap.messages || snap.messages.length === 0) {
+  const allMsgs = snap.messages || [];
+  if (allMsgs.length === 0) {
     const emptyText =
       state.scenarioId === "live"
         ? "Нажмите «Позвонить Марине» или кликните по сфере — Марина ответит голосом и сразу начнёт консультацию."
         : "Ожидание входящего звонка";
-    el.transcriptFeed.innerHTML = `<div class="empty-transcript">${escapeHtml(emptyText)}</div>`;
+    if (!renderedTranscriptState.isEmpty || renderedTranscriptState.scenarioId !== snap.id || el.transcriptFeed.textContent !== emptyText) {
+      el.transcriptFeed.innerHTML = `<div class="empty-transcript">${escapeHtml(emptyText)}</div>`;
+    }
+    renderedTranscriptState.scenarioId = snap.id;
+    renderedTranscriptState.count = 0;
+    renderedTranscriptState.isEmpty = true;
+    renderedTranscriptState.lastInterim = "";
     return;
   }
 
-  el.transcriptFeed.innerHTML = snap.messages
-    .map((m) => {
-      if (m.who === "system") {
-        return `<div class="system-line ${escapeHtml(m.tone || "warn")}">${escapeHtml(m.text)}</div>`;
-      }
-      const whoLabel = m.who === "agent" ? "Марина · SkyNet" : "Клиент";
-      return `
-        <div class="msg-row ${escapeHtml(m.who)} ${m.isTense ? "is-tense" : ""} ${m.isInterim ? "is-interim" : ""}">
-          <div class="msg-meta"><span>${whoLabel}</span><span>${escapeHtml(m.time)}</span></div>
-          <div class="msg-bubble">${escapeHtml(m.text)}</div>
-        </div>
-      `;
-    })
-    .join("");
+  const last = allMsgs[allMsgs.length - 1];
+  const interimMsg = last && last.isInterim ? last : null;
+  const committed = interimMsg ? allMsgs.slice(0, -1) : allMsgs;
+  const isSameLiveFlow =
+    snap.id === "live" &&
+    renderedTranscriptState.scenarioId === "live" &&
+    !renderedTranscriptState.isEmpty &&
+    committed.length >= renderedTranscriptState.count;
 
-  requestAnimationFrame(() => {
-    el.transcriptFeed.scrollTop = el.transcriptFeed.scrollHeight;
-  });
+  let shouldScroll = false;
+
+  if (!isSameLiveFlow) {
+    const frag = document.createDocumentFragment();
+    const animateFirst = snap.id === "live" && committed.length <= 2;
+    for (const m of committed) {
+      frag.appendChild(createTranscriptNode(m, { animate: animateFirst }));
+    }
+    el.transcriptFeed.replaceChildren(frag);
+    renderedTranscriptState.scenarioId = snap.id;
+    renderedTranscriptState.count = committed.length;
+    renderedTranscriptState.isEmpty = false;
+    renderedTranscriptState.lastInterim = "";
+    shouldScroll = true;
+  } else if (committed.length > renderedTranscriptState.count) {
+    const oldInterim = el.transcriptFeed.querySelector(".msg-row.is-interim");
+    if (oldInterim) oldInterim.remove();
+    for (let i = renderedTranscriptState.count; i < committed.length; i++) {
+      el.transcriptFeed.appendChild(createTranscriptNode(committed[i], { animate: true }));
+    }
+    renderedTranscriptState.count = committed.length;
+    renderedTranscriptState.lastInterim = "";
+    shouldScroll = true;
+  }
+
+  let interimEl = el.transcriptFeed.querySelector(".msg-row.is-interim");
+  if (interimMsg) {
+    if (!interimEl) {
+      interimEl = createTranscriptNode(interimMsg, { animate: true });
+      el.transcriptFeed.appendChild(interimEl);
+    } else if (renderedTranscriptState.lastInterim !== interimMsg.text) {
+      const bubble = interimEl.querySelector(".msg-bubble");
+      if (bubble) bubble.textContent = interimMsg.text;
+    }
+    if (renderedTranscriptState.lastInterim !== interimMsg.text) {
+      renderedTranscriptState.lastInterim = interimMsg.text;
+      shouldScroll = true;
+    }
+  } else if (interimEl) {
+    interimEl.remove();
+    renderedTranscriptState.lastInterim = "";
+  }
+
+  if (shouldScroll) {
+    requestAnimationFrame(() => {
+      el.transcriptFeed.scrollTop = el.transcriptFeed.scrollHeight;
+    });
+  }
 }
 
 function renderFlags(snap) {
@@ -527,26 +702,52 @@ function renderFlags(snap) {
 
   const glyphMap = { done: "✓", active: "●", stopped: "×", escalated: "!" };
 
-  el.flagsList.innerHTML = snap.flags
-    .map((f, idx) => {
-      const glyph = glyphMap[f.status] || String(idx + 1);
-      return `
-        <div class="flag-row ${escapeHtml(f.status)}">
-          <div class="flag-left">
-            <span class="flag-glyph" aria-hidden="true">${glyph}</span>
-            <span class="flag-label">${escapeHtml(FLAG_TITLES[idx])}</span>
+  if (el.flagsList.children.length !== snap.flags.length) {
+    el.flagsList.innerHTML = snap.flags
+      .map(
+        (_, idx) => `
+          <div class="flag-row pending">
+            <div class="flag-left">
+              <span class="flag-glyph" aria-hidden="true">${idx + 1}</span>
+              <span class="flag-label">${escapeHtml(FLAG_TITLES[idx])}</span>
+            </div>
+            <span class="flag-note"></span>
           </div>
-          <span class="flag-note" title="${escapeHtml(f.note)}">${escapeHtml(f.note)}</span>
-        </div>
-      `;
-    })
-    .join("");
+        `
+      )
+      .join("");
+  }
+
+  const rows = el.flagsList.children;
+  snap.flags.forEach((f, idx) => {
+    const row = rows[idx];
+    if (!row) return;
+    const nextClass = `flag-row ${f.status || "pending"}`;
+    if (row.className !== nextClass) row.className = nextClass;
+    const glyphEl = row.querySelector(".flag-glyph");
+    const noteEl = row.querySelector(".flag-note");
+    const nextGlyph = glyphMap[f.status] || String(idx + 1);
+    if (glyphEl && glyphEl.textContent !== nextGlyph) glyphEl.textContent = nextGlyph;
+    const noteText = f.note || "";
+    if (noteEl) {
+      if (noteEl.textContent !== noteText) noteEl.textContent = noteText;
+      if (noteEl.title !== noteText) noteEl.title = noteText;
+    }
+  });
 }
+
+const prevTariffWidths = new Map();
+let lastTariffSignature = "";
 
 function renderTariffs(snap) {
   const t = snap.tariffs;
+  const sig = JSON.stringify({ id: snap.id, t });
+  if (sig === lastTariffSignature) return;
+  lastTariffSignature = sig;
+
   if (t.mode === "notice") {
-    el.tariffBody.innerHTML = `<div class="tariff-notice">${escapeHtml(t.text)}</div>`;
+    prevTariffWidths.clear();
+    el.tariffBody.innerHTML = `<div class="tariff-notice is-entering">${escapeHtml(t.text)}</div>`;
     return;
   }
 
@@ -554,12 +755,13 @@ function renderTariffs(snap) {
   const wordMap = { 5: "Идеально", 4: "Подходит", 3: "Средне", 2: "Слабее", 1: "Лишнее" };
 
   function rowHtml(item, isLeader) {
-    const pct = pctMap[item.bars] || 20;
+    const targetPct = pctMap[item.bars] || 20;
+    const startPct = prevTariffWidths.has(item.name) ? prevTariffWidths.get(item.name) : 0;
     const tier = item.bars >= 4 ? "tier-high" : item.bars === 3 ? "tier-mid" : "tier-low";
     const label = wordMap[item.bars] || "Вариант";
     return `
-      <div class="tariff-row ${isLeader ? "is-leader" : ""} ${tier}" aria-label="${escapeHtml(item.name)} — ${label} (${pct}%)">
-        <div class="tariff-fill-bg" style="width:${pct}%;"></div>
+      <div class="tariff-row ${isLeader ? "is-leader" : ""} ${tier}" aria-label="${escapeHtml(item.name)} — ${label} (${targetPct}%)">
+        <div class="tariff-fill-bg" data-target-pct="${targetPct}" style="width:${startPct}%;"></div>
         <div class="tariff-top">
           <div class="tariff-info">
             <div class="tariff-title-line">
@@ -585,33 +787,73 @@ function renderTariffs(snap) {
     </div>
     ${routerHintHtml}
   `;
+
+  prevTariffWidths.clear();
+  for (const item of t.items) {
+    prevTariffWidths.set(item.name, pctMap[item.bars] || 20);
+  }
+
+  requestAnimationFrame(() => {
+    for (const fill of el.tariffBody.querySelectorAll(".tariff-fill-bg[data-target-pct]")) {
+      fill.style.width = `${fill.dataset.targetPct}%`;
+    }
+  });
 }
+
+let lastManagerScenarioId = null;
+const prevManagerValues = new Map();
 
 function renderManager(snap) {
   const m = snap.manager;
   el.managerStatus.innerHTML = `
-    <span class="status-dot" style="background:${escapeHtml(m.dot)};"></span>
+    <span class="status-dot${m.isLive ? " is-live" : ""}" style="background:${escapeHtml(m.dot)};"></span>
     <span>${escapeHtml(m.statusText)}</span>
   `;
 
-  el.managerTable.innerHTML = m.rows
-    .map((r) => {
-      const cls =
-        r.tone === "muted"
-          ? "is-muted"
-          : r.tone === "warn"
-          ? "is-warn"
-          : r.tone === "danger"
-          ? "is-danger"
-          : "";
-      return `
-        <tr class="kv-row">
-          <td class="kv-key">${escapeHtml(r.k)}</td>
-          <td class="kv-val ${cls}">${escapeHtml(r.v)}</td>
-        </tr>
-      `;
-    })
-    .join("");
+  if (el.managerTable.rows.length !== m.rows.length) {
+    el.managerTable.innerHTML = m.rows
+      .map(
+        (r) => `
+          <tr class="kv-row">
+            <td class="kv-key">${escapeHtml(r.k)}</td>
+            <td class="kv-val"></td>
+          </tr>
+        `
+      )
+      .join("");
+  }
+
+  const sameLive = snap.id === "live" && lastManagerScenarioId === "live";
+  m.rows.forEach((r, idx) => {
+    const row = el.managerTable.rows[idx];
+    if (!row) return;
+    const keyEl = row.cells[0];
+    const valEl = row.cells[1];
+    if (keyEl && keyEl.textContent !== r.k) keyEl.textContent = r.k;
+
+    const prevVal = prevManagerValues.get(r.k);
+    const valChanged = sameLive && prevVal !== undefined && prevVal !== r.v && r.v !== "—";
+    if (valEl.textContent !== r.v) valEl.textContent = r.v;
+
+    const toneCls =
+      r.tone === "muted"
+        ? "is-muted"
+        : r.tone === "warn"
+        ? "is-warn"
+        : r.tone === "danger"
+        ? "is-danger"
+        : "";
+    valEl.className = `kv-val${toneCls ? ` ${toneCls}` : ""}`;
+    if (valChanged) {
+      valEl.classList.add("is-updated");
+      clearTimeout(valEl._flashTimer);
+      valEl._flashTimer = setTimeout(() => {
+        valEl.classList.remove("is-updated");
+      }, 750);
+    }
+    prevManagerValues.set(r.k, r.v);
+  });
+  lastManagerScenarioId = snap.id;
 
   el.aiDiagnosisText.textContent = m.summary;
 
@@ -684,7 +926,6 @@ function render() {
   renderFlags(snap);
   renderTariffs(snap);
   renderManager(snap);
-  renderBoard();
   updateLiveDockControls();
 }
 
@@ -701,6 +942,7 @@ function sendBargeIn() {
     live.ws.send(JSON.stringify({ type: "barge_in" }));
   }
   live.voiceMode = "listening";
+  orbEngine.setActivity("listening");
   orbEngine.pulse(0.9);
 }
 
@@ -763,6 +1005,7 @@ async function disconnectLiveCall({ markDropped = false } = {}) {
   }
   live.connected = false;
   live.voiceMode = "idle";
+  orbEngine.setActivity("idle");
   if (markDropped) {
     live.dropped = true;
   }
@@ -812,6 +1055,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
     live.connected = true;
     live.dropped = false;
     live.voiceMode = "listening";
+    orbEngine.setActivity("listening");
     startCallTimer();
     render();
   };
@@ -823,6 +1067,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
     live.ws = null;
     live.connected = false;
     live.voiceMode = "idle";
+    orbEngine.setActivity("idle");
     stopCallTimer();
     render();
     if (hadMessages && closedSessionId && !live.dropped) {
@@ -904,6 +1149,8 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
       const cat = msg.payload?.category || "";
       const label = FILLER_LABELS[cat] || msg.payload?.text || "Проверяет данные…";
       live.messages.push({ who: "system", tone: "warn", text: `⚡ ${label}` });
+      live.voiceMode = "thinking";
+      orbEngine.setActivity("thinking");
       orbEngine.pulse(0.7);
       render();
     } else if (msg.type === "agent_reply") {
@@ -915,6 +1162,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
         const isTense = Boolean(live.consultState?.intent === "TECH_SUPPORT");
         live.messages.push({ who: "agent", time: nowMMSS(), text, isTense });
         live.voiceMode = live.ttsConfigured || audio.isPlaying ? "speaking" : "listening";
+        orbEngine.setActivity(live.ttsConfigured || audio.isPlaying ? "speaking" : "listening");
         orbEngine.pulse(0.85);
       }
 
@@ -928,6 +1176,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
           }
           if (live.connected) {
             live.voiceMode = "listening";
+            orbEngine.setActivity("listening");
           }
         }
       }, live.ttsConfigured ? 2400 : 900);
@@ -1225,5 +1474,6 @@ if (el.liveCallerInput) {
 setTheme(state.theme);
 setView(state.view);
 setCleanMode(state.cleanMode);
+renderBoard();
 render();
 loadHealth();
