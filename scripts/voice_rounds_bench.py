@@ -87,6 +87,10 @@ R4_SKYNET_LOWER: tuple[str, ...] = tuple(
     p["text"].replace("СкайНэт", "Скайнэт") for p in FROZEN_PHRASES
 )
 
+R4_DASH_SKYNET: tuple[str, ...] = tuple(
+    s.replace("СкайНэт", "Скайнэт") for s in R4_DASH_ELLIPSIS
+)
+
 
 @dataclass(frozen=True)
 class RoundVariant:
@@ -593,69 +597,100 @@ def build_round3_variants(
 def build_round4_variants(
     voice_id: str,
     voice_name: str,
-    model_id: str,
+    models: list[str],
     *,
     stability: float,
     similarity: float,
     speed: float,
 ) -> list[RoundVariant]:
-    base = dict(
-        voice_id=voice_id,
-        voice_name=voice_name,
-        model_id=model_id,
-        stability=stability,
-        similarity_boost=similarity,
-        speed=speed,
+    if len(models) == 1:
+        model_id = models[0]
+        base = dict(
+            voice_id=voice_id,
+            voice_name=voice_name,
+            model_id=model_id,
+            stability=stability,
+            similarity_boost=similarity,
+            speed=speed,
+        )
+        return [
+            RoundVariant(
+                slug="R4_1_stress_off_clean",
+                label="Ударения: выкл + обычная пунктуация",
+                stress_mode="off",
+                note="Чистый текст без U+0301, обычные паузы",
+                **base,
+            ),
+            RoundVariant(
+                slug="R4_2_stress_toponyms",
+                label="Ударения: только топонимы СПб",
+                stress_mode="toponyms",
+                note="U+0301 только на названиях улиц/пригородов СПб",
+                **base,
+            ),
+            RoundVariant(
+                slug="R4_3_toponyms_skynet_lower",
+                label="Топонимы + «Скайнэт» (вместо «СкайНэт»)",
+                stress_mode="toponyms",
+                phrases_override=R4_SKYNET_LOWER,
+                note="Проверка более мягкого ударения бренда «Скайнэт»",
+                **base,
+            ),
+            RoundVariant(
+                slug="R4_4_punct_soft_commas",
+                label="Пунктуация: мягкие запятые (stress=toponyms)",
+                stress_mode="toponyms",
+                phrases_override=R4_SOFT_COMMAS,
+                note="Запятые вместо точек между частями фразы",
+                **base,
+            ),
+            RoundVariant(
+                slug="R4_5_punct_dash_ellipsis",
+                label="Пунктуация: живые тире и многоточия (stress=toponyms)",
+                stress_mode="toponyms",
+                phrases_override=R4_DASH_ELLIPSIS,
+                note="Живые паузы — и … (как во 2-м финалисте AutoBuy)",
+                **base,
+            ),
+            RoundVariant(
+                slug="R4_6_toponyms_req_stitch",
+                label="Топонимы + сшивка previous_request_ids",
+                stress_mode="toponyms",
+                use_previous_text=False,
+                use_previous_request_ids=True,
+                note="Сшивка интонации по previous_request_ids вместо previous_text",
+                **base,
+            ),
+        ]
+
+    vtag = re.sub(r"[^a-z0-9]+", "", voice_name.lower()) or "voice"
+    specs = (
+        ("stress_off", "выкл + обычная пунктуация", "off", None, "База R3 (без U+0301)"),
+        ("toponyms", "ударения только на топонимах СПб", "toponyms", None, "U+0301 только на топонимах СПб"),
+        ("toponyms_skynet", "топонимы + «Скайнэт»", "toponyms", R4_SKYNET_LOWER, "Мягкое произношение бренда «Скайнэт»"),
+        ("dash_ellipsis", "топонимы + живые «— / …» + «Скайнэт»", "toponyms", R4_DASH_SKYNET, "Живые паузы — и … + «Скайнэт»"),
     )
-    return [
-        RoundVariant(
-            slug="R4_1_stress_off_clean",
-            label="Ударения: выкл + обычная пунктуация",
-            stress_mode="off",
-            note="Чистый текст без U+0301, обычные паузы",
-            **base,
-        ),
-        RoundVariant(
-            slug="R4_2_stress_toponyms",
-            label="Ударения: только топонимы СПб",
-            stress_mode="toponyms",
-            note="U+0301 только на названиях улиц/пригородов СПб",
-            **base,
-        ),
-        RoundVariant(
-            slug="R4_3_toponyms_skynet_lower",
-            label="Топонимы + «Скайнэт» (вместо «СкайНэт»)",
-            stress_mode="toponyms",
-            phrases_override=R4_SKYNET_LOWER,
-            note="Проверка более мягкого ударения бренда «Скайнэт»",
-            **base,
-        ),
-        RoundVariant(
-            slug="R4_4_punct_soft_commas",
-            label="Пунктуация: мягкие запятые (stress=toponyms)",
-            stress_mode="toponyms",
-            phrases_override=R4_SOFT_COMMAS,
-            note="Запятые вместо точек между частями фразы",
-            **base,
-        ),
-        RoundVariant(
-            slug="R4_5_punct_dash_ellipsis",
-            label="Пунктуация: живые тире и многоточия (stress=toponyms)",
-            stress_mode="toponyms",
-            phrases_override=R4_DASH_ELLIPSIS,
-            note="Живые паузы — и … (как во 2-м финалисте AutoBuy)",
-            **base,
-        ),
-        RoundVariant(
-            slug="R4_6_toponyms_req_stitch",
-            label="Топонимы + сшивка previous_request_ids",
-            stress_mode="toponyms",
-            use_previous_text=False,
-            use_previous_request_ids=True,
-            note="Сшивка интонации по previous_request_ids вместо previous_text",
-            **base,
-        ),
-    ]
+    variants: list[RoundVariant] = []
+    for b_idx, model_id in enumerate(models):
+        branch = chr(65 + b_idx)
+        m_tag = _short_model_tag(model_id)
+        for idx, (s_tag, title, s_mode, ovr, desc) in enumerate(specs, 1):
+            variants.append(
+                RoundVariant(
+                    slug=f"R4_{branch}{idx}_{vtag}_{m_tag}_{s_tag}",
+                    label=f"{voice_name} | {model_id} | {title}",
+                    voice_id=voice_id,
+                    voice_name=voice_name,
+                    model_id=model_id,
+                    stability=stability,
+                    similarity_boost=similarity,
+                    speed=speed,
+                    stress_mode=s_mode,
+                    phrases_override=ovr,
+                    note=f"Ветка {branch} ({model_id}), {desc}",
+                )
+            )
+    return variants
 
 
 def record_round_favorites(round_id: str, favorites: list[str], feedback: str = "") -> Path:
@@ -767,11 +802,11 @@ async def _run_round_async(args: argparse.Namespace) -> None:
         )
     elif rid == "4":
         if not args.voice_id or not args.models:
-            raise SystemExit("--voice-id and --models <model_id> are required for round 4")
+            raise SystemExit("--voice-id and --models <model_id...> are required for round 4")
         variants = build_round4_variants(
             args.voice_id.strip(),
             args.voice_name or args.voice_id.strip()[:6],
-            args.models[0],
+            args.models,
             stability=args.stability,
             similarity=args.similarity,
             speed=args.speed,
