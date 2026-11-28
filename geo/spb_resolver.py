@@ -6,10 +6,13 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+from typing import Iterable
 
 from contracts.schemas import AddressInfo
 
 _DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "spb_streets_data.json"
+_EXTRA_STREETS: list[tuple[str, str]] = []
+_EXTRA_STREETS_SEEN: set[tuple[str, str]] = set()
 
 
 @dataclass(frozen=True)
@@ -64,13 +67,19 @@ SUPPORTED_CITIES = frozenset({
     "санкт-петербург", "кудрово", "мурино", "шушары", "парголово",
     "бугры", "янино", "янино-1", "новогорелово", "пушкин", "колпино",
     "всеволожск", "петергоф", "гатчина", "сестрорецк", "кронштадт",
-    "ломоносов", "сертолово",
+    "ломоносов", "сертолово", "девяткино", "новое девяткино",
+    "красное село", "металлострой", "понтонный", "стрельна", "павловск",
+    "выборг", "славянка", "горелово", "левашово", "песочный", "лисий нос",
+    "белоостров", "сосновый бор", "тосно", "никольское", "отрадное",
+    "коммунар", "шлиссельбург", "кировск", "рощино", "зеленогорск",
 })
 
 _SUBURB_PREFIX_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"(?:пос\.?\s*|поселок\s+|посёлок\s+|г\.?\s*)?янин[оа](?:[\s,\-]+(?:1|один|перв\w*))?", "Янино-1"),
+    (r"(?:пос\.?\s*|дер\.?\s*)?ново[ео]\s+девяткин[оа]?", "Новое Девяткино"),
+    (r"(?:пос\.?\s*|дер\.?\s*)?девяткин[оа]?", "Девяткино"),
     (r"(?:г\.?\s*|дер\.?\s*)?кудров[оа]?", "Кудрово"),
-    (r"(?:г\.?\s*|пос\.?\s*)?мурин[оа]?", "Мурино"),
+    (r"(?:в\s+)?(?:г\.?\s*|пос\.?\s*|поселок\s+|дер\.?\s*)?мурин[оае](?![а-яё])", "Мурино"),
     (r"(?:г\.?\s*|пос\.?\s*)?шушар[ыа]?", "Шушары"),
     (r"(?:пос\.?\s*)?парголов[оа]?", "Парголово"),
     (r"(?:пос\.?\s*)?новогорелов[оа]?", "Новогорелово"),
@@ -83,6 +92,12 @@ _SUBURB_PREFIX_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"(?:г\.?\s*)?сестрорецк[еа]?", "Сестрорецк"),
     (r"(?:г\.?\s*)?кронштадт[еа]?", "Кронштадт"),
     (r"(?:г\.?\s*)?ломоносов[еа]?", "Ломоносов"),
+    (r"(?:г\.?\s*)?красн(?:ом|ое|ого)\s+сел[оеа]", "Красное Село"),
+    (r"(?:пос\.?\s*)?металлостро[йяе]", "Металлострой"),
+    (r"(?:пос\.?\s*)?стрельн[аеу]", "Стрельна"),
+    (r"(?:г\.?\s*)?павловск[еа]?", "Павловск"),
+    (r"(?:г\.?\s*)?выборг[еа]?", "Выборг"),
+    (r"(?:г\.?\s*)?зеленор?горск[еа]?", "Зеленогорск"),
     (r"(?:пос\.?\s*)?бугр[ыа]?", "Бугры"),
     (r"(?:г\.?\s*)?(?:санкт[\s\-]*петербург[еа]?|питер[еа]?|спб)", "Санкт-Петербург"),
 )
@@ -90,7 +105,8 @@ _SUBURB_PREFIX_PATTERNS: tuple[tuple[str, str], ...] = (
 _STREET_STOPWORDS = frozenset({
     "улица", "улице", "улицу", "ул", "проспект", "проспекте", "проспекту", "пр", "пр-кт", "пр-т",
     "шоссе", "переулок", "переулке", "пер", "набережная", "набережной", "набережную", "наб",
-    "бульвар", "бульваре", "б-р", "площадь", "площади", "пл", "линия", "линии", "дорога", "аллея",
+    "бульвар", "бульваре", "б-р", "площадь", "площади", "пл", "линия", "линии", "линию",
+    "дорога", "дороге", "дорогу", "аллея",
     "на", "у", "в", "во", "к", "ко", "по", "возле", "около", "рядом", "от", "до",
     "дом", "доме", "д",
 })
@@ -120,6 +136,68 @@ _ORDINAL_SMALL = {
     "восьмой": 8, "восьмого": 8, "девятый": 9, "девятого": 9,
     "десятый": 10, "десятого": 10,
 }
+
+def _build_street_ordinal_words() -> dict[str, int]:
+    hard_stems = (
+        ("перв", 1), ("четверт", 4), ("пят", 5), ("девят", 9), ("десят", 10),
+        ("одиннадцат", 11), ("двенадцат", 12), ("тринадцат", 13), ("четырнадцат", 14),
+        ("пятнадцат", 15), ("шестнадцат", 16), ("семнадцат", 17), ("восемнадцат", 18),
+        ("девятнадцат", 19), ("двадцат", 20),
+    )
+    hard_endings = ("ый", "ого", "ому", "ым", "ом", "ая", "ой", "ую", "ою", "ое")
+    end_stressed_stems = (("втор", 2), ("шест", 6), ("седьм", 7), ("восьм", 8))
+    end_stressed_endings = ("ой", "ого", "ому", "ым", "ом", "ая", "ую", "ою", "ое")
+    soft_3 = (
+        "третий", "третьего", "третьему", "третьим", "третьем",
+        "третья", "третьей", "третью", "третьею", "третье",
+    )
+    words: dict[str, int] = {}
+    for stem, num in hard_stems:
+        for end in hard_endings:
+            words[stem + end] = num
+    for stem, num in end_stressed_stems:
+        for end in end_stressed_endings:
+            words[stem + end] = num
+    for form in soft_3:
+        words[form] = 3
+    return words
+
+
+_STREET_ORDINAL_WORDS: dict[str, int] = _build_street_ordinal_words()
+_ORDINAL_NUMERIC_RE = re.compile(
+    r"\b(\d+)(?:-(?:ьего|ьему|ьем|ьим|ьей|ье|ью|ая|яя|оя|ое|ее|ого|его|ому|ему|ий|ый|ой|ей|ом|ем|ым|им|ую|юю|го|му|й|я|е|ю|м)|"
+    r"(?:ьего|ьему|ьем|ьим|ьей|ье|ью|ая|яя|оя|ое|ее|ого|его|ому|ему|ий|ый|ой|ей|ом|ем|ым|им|ую|юю|го|й|я|е))\b"
+)
+_NON_STREET_ORDINAL_PREV = frozenset({
+    "корпус", "корпуса", "корпусе", "корп", "к",
+    "дом", "дома", "доме", "д",
+    "строение", "стр", "этаж", "эт", "подъезд", "парадная", "кв", "квартира",
+})
+_NON_STREET_ORDINAL_NEXT = frozenset({
+    "корпус", "корпуса", "корпусе", "корп",
+    "подъезд", "подъезда", "подъезде",
+    "этаж", "этажа", "этаже",
+    "парадная", "парадной", "квартира",
+})
+
+
+def normalize_street_ordinals(text: str) -> str:
+    """Normalize street ordinal words (1..20) and numeric ordinal suffixes (2-й, 1-я, 3-е) to digits."""
+    low = str(text or "").casefold().replace("ё", "е")
+    low = _ORDINAL_NUMERIC_RE.sub(r"\1", low)
+    chunks = re.findall(r"[а-яa-z0-9-]+|[^а-яa-z0-9-]+", low)
+    word_indices = [i for i, c in enumerate(chunks) if re.fullmatch(r"[а-яa-z0-9-]+", c)]
+    if len(word_indices) >= 2:
+        for pos, idx in enumerate(word_indices):
+            tok = chunks[idx]
+            if tok not in _STREET_ORDINAL_WORDS:
+                continue
+            prev_tok = chunks[word_indices[pos - 1]] if pos > 0 else ""
+            next_tok = chunks[word_indices[pos + 1]] if pos + 1 < len(word_indices) else ""
+            if prev_tok in _NON_STREET_ORDINAL_PREV or next_tok in _NON_STREET_ORDINAL_NEXT:
+                continue
+            chunks[idx] = str(_STREET_ORDINAL_WORDS[tok])
+    return "".join(chunks)
 
 _ALL_NUM_WORDS = "|".join(
     sorted((*_NUM_HUNDREDS, *_NUM_TENS, *_NUM_UNITS, *_ORDINAL_SMALL), key=len, reverse=True)
@@ -171,8 +249,14 @@ def translit_to_ru(text: str) -> str:
 
 def phonetic_key(text: str) -> str:
     ru = translit_to_ru(text)
+    ru = normalize_street_ordinals(ru)
+    ru = re.sub(r"\bвасильевск\w*\s+остров\w*", "востров", ru)
+    ru = re.sub(r"\bв\.\s*о\.?(?![а-я0-9])", "востров", ru)
+    ru = re.sub(r"\bпетроградск\w*\s+сторон\w*", "псторона", ru)
+    ru = re.sub(r"\bп\.\s*с\.?(?![а-я0-9])", "псторона", ru)
     ru = re.sub(r"[^а-я0-9\s]", " ", ru)
     tokens = [_stem_ru_street_token(t) for t in ru.split() if t not in _STREET_STOPWORDS]
+    tokens = [t for t in tokens if t.isdigit()] + [t for t in tokens if not t.isdigit()]
     joined = " ".join(tokens)
     folded = (
         joined.replace("о", "а")
@@ -354,7 +438,7 @@ def extract_address_parts(raw: str) -> dict[str, str]:
         flags=re.I,
     ).strip(" ,.-")
 
-    if not re.search(r"\d", cleaned):
+    if not re.search(r"(?<!\S)\d+(?![-\w])", cleaned):
         if m := _SPOKEN_TAIL_NUM_RE.match(cleaned):
             val = _spoken_words_to_int(m.group("num"))
             if val is not None:
@@ -395,6 +479,24 @@ def _char_bigrams(text: str) -> frozenset[str]:
     return frozenset(compact[i : i + 2] for i in range(len(compact) - 1))
 
 
+def register_extra_streets(streets: Iterable[tuple[str, str]]) -> int:
+    """Register additional (canonical_street, city) entries from external registries into the fuzzy resolver."""
+    added = 0
+    for canonical, city in streets:
+        clean_street = " ".join(str(canonical or "").strip().split())
+        clean_city = " ".join(str(city or "Санкт-Петербург").strip().split()) or "Санкт-Петербург"
+        if not clean_street:
+            continue
+        key = (clean_street.casefold().replace("ё", "е"), clean_city.casefold())
+        if key not in _EXTRA_STREETS_SEEN:
+            _EXTRA_STREETS_SEEN.add(key)
+            _EXTRA_STREETS.append((clean_street, clean_city))
+            added += 1
+    if added > 0:
+        _loaded_streets.cache_clear()
+    return added
+
+
 @lru_cache(maxsize=1)
 def _loaded_streets():
     merged: list[StreetEntry] = list(CORE_SPB_STREETS)
@@ -402,9 +504,9 @@ def _loaded_streets():
     if _DATA_PATH.is_file():
         try:
             payload = json.loads(_DATA_PATH.read_text(encoding="utf-8"))
-            for row in payload.get("streets", []):
-                if not isinstance(row, list) or len(row) < 4:
-                    continue
+            rows = [r for r in payload.get("streets", []) if isinstance(r, list) and len(r) >= 4]
+            rows.sort(key=lambda r: 0 if str(r[1]).casefold() == "санкт-петербург" else 1)
+            for row in rows:
                 canonical, city, lat, lon = str(row[0]), str(row[1]), float(row[2]), float(row[3])
                 key = (canonical.casefold().replace("ё", "е"), city.casefold())
                 if key in seen:
@@ -414,12 +516,22 @@ def _loaded_streets():
         except (OSError, ValueError):
             pass
 
+    for canonical, city in sorted(
+        _EXTRA_STREETS,
+        key=lambda pair: 0 if pair[1].casefold() == "санкт-петербург" else 1,
+    ):
+        key = (canonical.casefold().replace("ё", "е"), city.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(StreetEntry(canonical, city, 59.93, 30.33))
+
     indexed = []
     for entry in merged:
         variants = []
         for cand in (entry.canonical, *entry.aliases):
             pk = phonetic_key(cand)
-            toks = tuple(t for t in pk.split() if len(t) >= 2)
+            toks = tuple(t for t in pk.split() if len(t) >= 2 or t.isdigit())
             variants.append((pk, toks, _char_bigrams(pk)))
         indexed.append((entry, tuple(variants)))
     return tuple(indexed)
@@ -454,7 +566,8 @@ def resolve_spb_address(raw: str, *, min_score: float = 0.62) -> AddressInfo:
     city_hint = parts["city"]
     street_raw = parts["street_raw"]
     query_key = phonetic_key(street_raw)
-    query_tokens = [t for t in query_key.split() if len(t) >= 2]
+    query_tokens = [t for t in query_key.split() if len(t) >= 2 or t.isdigit()]
+    query_nums = tuple(t for t in query_tokens if t.isdigit())
     query_bigrams = _char_bigrams(query_key)
 
     best_entry: StreetEntry | None = None
@@ -487,7 +600,13 @@ def resolve_spb_address(raw: str, *, min_score: float = 0.62) -> AddressInfo:
                     tok_sim = sum(tok_scores) / len(tok_scores)
                     if len(query_tokens) == 1 and len(var_toks) > 1 and tok_scores[0] >= 0.88:
                         tok_sim = max(tok_sim, tok_scores[0] * 0.96)
-                entry_best = max(entry_best, full_sim, tok_sim)
+                cand_score = max(full_sim, tok_sim)
+                var_nums = tuple(t for t in var_toks if t.isdigit())
+                if query_nums and var_nums and query_nums != var_nums:
+                    cand_score = max(0.0, cand_score - 0.35)
+                elif query_nums and not var_nums:
+                    cand_score = max(0.0, cand_score - 0.20)
+                entry_best = max(entry_best, cand_score)
 
             score = max(0.0, min(1.0, entry_best + city_bonus - city_penalty))
             if score > best_score:
