@@ -50,24 +50,24 @@ STATIC_QUESTIONS: dict[str, str] = {
     "greeting": GREETING_PHRASE,
     "ask_address": "Назовите улицу и номер дома.",
     "ask_house_only": "Назовите номер дома и корпус, если есть.",
-    "ask_needs": "Сколько человек и устройств обычно в сети? Работа, созвоны, фильмы?",
+    "ask_needs": "Сколько человек дома и для чего обычно нужен интернет?",
     "ask_cable_left": "Кабель в квартире остался от прежнего подключения?",
     "ask_router_high_speed": "Роутер свой или нужен наш?",
     "status_unknown": "Этого адреса пока нет в базе. Оформить проверку или посмотрим другой дом?",
     "status_planned": "Дом пока готовится к подключению. Оставить контакты, чтобы позвонить после запуска?",
     "status_b2b_only": "Здесь подключаем только организации. Передать бизнес-менеджеру или проверим другой адрес?",
-    "ask_all_order_fields": "Договорились. Назовите имя, фамилию, этаж, квартиру, телефон и удобное время мастера.",
+    "ask_all_order_fields": "Договорились, назовите имя, фамилию, этаж, квартиру, телефон и удобное время мастера.",
     "ask_check_contacts": "Хорошо, назовите ваше имя и телефон для связи.",
     "cancel_tentative_booking": "Хорошо, бронь сняла, заявку оформлять не буду. Расчёт сохранится на полчаса.",
     "install_rules_memo": "Понадобится паспорт, наличные мастер не берёт.",
     "connection_and_cable_info": "Подключение по акции бесплатно. Мастер проверит кабель и подключит за 1-2 дня.",
     "uk_schedule_note": "Время мастера зависит от графика управляющей компании, часто до 18:00.",
     "autoprolongation_info": "После акции включается автопродление на 3 месяца, срок можно сменить в личном кабинете.",
-    "router_buy_and_remote_setup": "Аренды нет. Наш гигабитный роутер стоит 3500 рублей, а ваш мастер настроит бесплатно.",
+    "router_buy_and_remote_setup": "Аренды роутеров нет. Наш гигабитный стоит 3500 рублей, а ваш мастер настроит бесплатно.",
     "soft_start_t100": "Можно начать с Т-100 на месяц за 1100 рублей, а потом сменить скорость.",
     "no_tv_policy": "За ТВ не переплачиваете, 22 федеральных канала уже включены бесплатно.",
-    "payment_and_freeze_policy": "Наличные мастер не берёт, пополнение через личный кабинет при наличии паспорта.",
-    "promo_restrictions_policy": "Промо Хочу действует только для новых абонентов и квартир без прежнего СкайНэт.",
+    "payment_and_freeze_policy": "Наличные мастер не берёт, пополнение через личный кабинет, на встречу нужен паспорт.",
+    "promo_restrictions_policy": "Акция Хочу только для новых квартир, где раньше не было СкайНэт.",
 }
 
 STATIC_PHRASE_BY_TEXT: dict[str, str] = {
@@ -294,19 +294,32 @@ def format_spoken_tariff_summary(
     if detailed_abonements:
         opts: list[str] = []
         if p.post_promo_90d_monthly_rub:
-            opts.append(f"3 месяца по {p.post_promo_90d_monthly_rub}")
+            opts.append(f"{p.post_promo_90d_monthly_rub} {_rub(p.post_promo_90d_monthly_rub)} на 3 месяца")
         if p.post_promo_180d_monthly_rub:
-            opts.append(f"6 по {p.post_promo_180d_monthly_rub}")
+            opts.append(f"{p.post_promo_180d_monthly_rub} на полгода")
         if p.post_promo_365d_monthly_rub:
-            opts.append(f"год по {p.post_promo_365d_monthly_rub}")
+            opts.append(f"{p.post_promo_365d_monthly_rub} на год")
         abon_text = ", ".join(opts) if opts else f"от {abon} по абонементу"
         if tariff.is_promo:
-            return f"{tariff.name}, после акции {p.post_promo_monthly_rub} помесячно или абонемент: {abon_text}."
-        return f"{tariff.name}, без акции {p.post_promo_monthly_rub} помесячно или абонемент: {abon_text}."
+            return (
+                f"{tariff.name}, после акции {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)} "
+                f"помесячно или по абонементу: {abon_text}."
+            )
+        return (
+            f"{tariff.name}, без акции {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)} "
+            f"помесячно или по абонементу: {abon_text}."
+        )
+
+    speed_in_name = str(tariff.speed_mbps) in tariff.name
+    head = (
+        f"{tariff.name}, {explainer}."
+        if speed_in_name
+        else f"{tariff.name}, {tariff.speed_mbps} мегабит, {explainer}."
+    )
 
     if tariff.is_promo and p.promo_monthly_rub is not None:
         base = (
-            f"{tariff.name}, {tariff.speed_mbps} мегабит, {explainer}. "
+            f"{head} "
             f"Первые {p.promo_days} дней по {p.promo_monthly_rub} {_rub(p.promo_monthly_rub)} в месяц."
         )
         if include_post_promo:
@@ -316,7 +329,7 @@ def format_spoken_tariff_summary(
         return base
 
     return (
-        f"{tariff.name}, {tariff.speed_mbps} мегабит, {explainer}. "
+        f"{head} "
         f"Без акции {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)} помесячно или от {abon} по абонементу."
     )
 
@@ -513,7 +526,7 @@ def format_missing_order_prompt(state: ConsultState) -> str:
     if len(missing) == 4:
         return STATIC_QUESTIONS["ask_all_order_fields"]
     fields_str = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " и " + missing[-1]
-    return f"Договорились. Назовите {fields_str}."
+    return f"Договорились, назовите {fields_str}."
 
 
 def _format_slot_day(work_date: str) -> str:
@@ -531,7 +544,7 @@ def format_order_closing_reply(state: ConsultState, ticket: TicketRecord) -> str
         slot_note = f", мастер {' '.join(slot_parts)}" if slot_parts else ""
         return f"Заявка {ticket.ticket_id} оформлена{slot_note}. Понадобится паспорт, наличные не нужны."
     if ticket.ticket_type == TicketType.ADDRESS_CHECK:
-        return f"Запрос {ticket.ticket_id} на проверку адреса оформлен. Специалисты проверят дом и свяжутся с вами."
+        return f"Запрос {ticket.ticket_id} на проверку адреса оформила. Специалисты проверят дом и свяжутся с вами."
     if ticket.ticket_type == TicketType.PLANNED_LEAD:
         return f"Обращение {ticket.ticket_id} записала. Как только дом подключат, мы вам позвоним."
     return f"Обращение {ticket.ticket_id} передала бизнес-менеджеру, он скоро с вами свяжется."
