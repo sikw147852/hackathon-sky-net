@@ -3,11 +3,13 @@
   "passed": 36,
   "pass_rate_pct": 100.0,
   "avg_audit_score": 100,
+  "avg_reply_words": 19.45,
+  "max_reply_words": 37,
   "price_hallucinations": 0,
   "jargon_leaks": 0,
   "model_code_leaks": 0,
-  "latency_p50_ms": 23.81,
-  "latency_p95_ms": 38.89,
+  "latency_p50_ms": 45.74,
+  "latency_p95_ms": 106.2,
   "results": [
     {
       "id": "scenario_01_post_promo_budget",
@@ -19,7 +21,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0001",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 82.8
+      "latency_ms": 239.06
     },
     {
       "id": "scenario_02_corpus_switch_parashutnaya",
@@ -31,7 +33,7 @@
       "ticket_type": "ADDRESS_CHECK",
       "ticket_id": "CHK-2026-0001",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 16.49
+      "latency_ms": 31.5
     },
     {
       "id": "scenario_03_corpus_switch_govorova",
@@ -43,7 +45,7 @@
       "ticket_type": "ADDRESS_CHECK",
       "ticket_id": "CHK-2026-0002",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 44.92
+      "latency_ms": 106.2
     },
     {
       "id": "scenario_04_corpus_switch_veteranov",
@@ -55,7 +57,7 @@
       "ticket_type": "ADDRESS_CHECK",
       "ticket_id": "CHK-2026-0003",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 23.51
+      "latency_ms": 60.85
     },
     {
       "id": "scenario_05_stt_typo_komendantsky",
@@ -67,7 +69,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0002",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 34.31
+      "latency_ms": 68.59
     },
     {
       "id": "scenario_06_kudrovo_inflection_floor_flat",
@@ -79,7 +81,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0003",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 17.95
+      "latency_ms": 31.35
     },
     {
       "id": "scenario_07_shushary_pon_500_cap",
@@ -91,7 +93,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0004",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 35.78
+      "latency_ms": 69.29
     },
     {
       "id": "scenario_08_stepwise_street_then_house",
@@ -103,7 +105,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0005",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 37.51
+      "latency_ms": 78.28
     },
     {
       "id": "scenario_09_unknown_spb_address_direct",
@@ -115,7 +117,7 @@
       "ticket_type": "ADDRESS_CHECK",
       "ticket_id": "CHK-2026-0004",
       "selected_tariff_id": "",
-      "latency_ms": 14.2
+      "latency_ms": 27.03
     },
     {
       "id": "scenario_10_unknown_suburb_pargolovo",
@@ -127,7 +129,7 @@
       "ticket_type": "ADDRESS_CHECK",
       "ticket_id": "CHK-2026-0005",
       "selected_tariff_id": "",
-      "latency_ms": 17.38
+      "latency_ms": 36.47
     },
     {
       "id": "scenario_11_switch_unknown_to_ready_corpus",
@@ -139,7 +141,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0006",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 16.78
+      "latency_ms": 31.66
     },
     {
       "id": "scenario_12_requested_100_underpowered",
@@ -151,7 +153,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0007",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 19.25
+      "latency_ms": 39.82
     },
     {
       "id": "scenario_13_requested_100_fits_solo",
@@ -163,7 +165,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0008",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 34.52
+      "latency_ms": 71.67
     },
     {
       "id": "scenario_14_requested_400_on_100mbps_house",
@@ -175,7 +177,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0009",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 38.89
+      "latency_ms": 74.57
     },
     {
       "id": "scenario_15_requested_promo_on_non_promo_house",
@@ -187,7 +189,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0010",
       "selected_tariff_id": "t_400",
-      "latency_ms": 14.15
+      "latency_ms": 30.04
     },
     {
       "id": "scenario_16_requested_1000_large_family",
@@ -199,7 +201,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0011",
       "selected_tariff_id": "hochu_1000",
-      "latency_ms": 24.44
+      "latency_ms": 46.2
     },
     {
       "id": "scenario_17_objection_expensive_drop_budget",
@@ -211,7 +213,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0012",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 35.4
+      "latency_ms": 72.42
     },
     {
       "id": "scenario_18_post_promo_budget_900_keeps_400",
@@ -223,7 +225,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0013",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 20.21
+      "latency_ms": 40.49
     },
     {
       "id": "scenario_19_short_rent_4_months_promo",
@@ -235,7 +237,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0014",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 34.68
+      "latency_ms": 76.43
     },
     {
       "id": "scenario_20_short_rent_4_months_tight_budget",
@@ -247,7 +249,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0015",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 19.59
+      "latency_ms": 39.4
     },
     {
       "id": "scenario_21_non_promo_house_budget_750",
@@ -259,7 +261,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0016",
       "selected_tariff_id": "t_100",
-      "latency_ms": 15.0
+      "latency_ms": 30.8
     },
     {
       "id": "scenario_22_non_promo_house_standard_400",
@@ -271,7 +273,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0017",
       "selected_tariff_id": "t_400",
-      "latency_ms": 15.04
+      "latency_ms": 28.48
     },
     {
       "id": "scenario_23_old_router_warning_400",
@@ -283,7 +285,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0018",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 34.21
+      "latency_ms": 71.84
     },
     {
       "id": "scenario_24_needs_new_router_400",
@@ -295,7 +297,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0019",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 23.81
+      "latency_ms": 45.74
     },
     {
       "id": "scenario_25_three_rooms_mesh_2pack",
@@ -307,7 +309,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0020",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 23.89
+      "latency_ms": 44.52
     },
     {
       "id": "scenario_26_four_rooms_mesh_3pack",
@@ -319,7 +321,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0021",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 19.3
+      "latency_ms": 39.37
     },
     {
       "id": "scenario_27_regular_tv_needs_stb",
@@ -331,7 +333,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0022",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 34.34
+      "latency_ms": 71.07
     },
     {
       "id": "scenario_28_explicit_no_tv",
@@ -343,7 +345,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0023",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 34.16
+      "latency_ms": 73.61
     },
     {
       "id": "scenario_29_external_ip_required",
@@ -355,7 +357,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0024",
       "selected_tariff_id": "t_100_pro",
-      "latency_ms": 14.09
+      "latency_ms": 27.91
     },
     {
       "id": "scenario_30_b2b_only_building",
@@ -367,7 +369,7 @@
       "ticket_type": "B2B",
       "ticket_id": "B2B-2026-0001",
       "selected_tariff_id": "",
-      "latency_ms": 33.37
+      "latency_ms": 70.25
     },
     {
       "id": "scenario_31_b2b_direct_intent",
@@ -379,7 +381,7 @@
       "ticket_type": "B2B",
       "ticket_id": "B2B-2026-0002",
       "selected_tariff_id": "",
-      "latency_ms": 0.49
+      "latency_ms": 0.54
     },
     {
       "id": "scenario_32_planned_murino",
@@ -391,7 +393,7 @@
       "ticket_type": "PLANNED_LEAD",
       "ticket_id": "PLN-2026-0001",
       "selected_tariff_id": "",
-      "latency_ms": 15.06
+      "latency_ms": 44.1
     },
     {
       "id": "scenario_33_tech_support_router",
@@ -403,7 +405,7 @@
       "ticket_type": "TECH_SUPPORT",
       "ticket_id": "SUP-2026-0001",
       "selected_tariff_id": "",
-      "latency_ms": 0.4
+      "latency_ms": 0.51
     },
     {
       "id": "scenario_34_billing_deferred_payment",
@@ -415,7 +417,7 @@
       "ticket_type": "BILLING",
       "ticket_id": "BIL-2026-0001",
       "selected_tariff_id": "",
-      "latency_ms": 0.46
+      "latency_ms": 0.53
     },
     {
       "id": "scenario_35_barge_in_post_promo",
@@ -427,7 +429,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0025",
       "selected_tariff_id": "hochu_100",
-      "latency_ms": 34.97
+      "latency_ms": 71.46
     },
     {
       "id": "scenario_36_session_drop_and_resume",
@@ -439,42 +441,7 @@
       "ticket_type": "ORDER",
       "ticket_id": "SKY-2026-0026",
       "selected_tariff_id": "hochu_400",
-      "latency_ms": 35.35
+      "latency_ms": 364.03
     }
-  ],
-  "slide5_before_after": {
-    "scenario": "Сценарий 2 ТЗ — Смена корпуса в середине диалога",
-    "user_turns": [
-      "Здравствуйте, хотим интернет на Парашютную улицу, дом восемнадцать, корпус один, работаем из дома вдвоём.",
-      "Секунду, это я сейчас тут живу. Переезжаю во второй корпус!",
-      "Да, оформите запрос на проверку адреса, телефон +79994445566."
-    ],
-    "before": {
-      "address_label": "Парашютная улица, д. 18, корп. 1",
-      "corpus": "1",
-      "ticket_type": "ORDER",
-      "agreement_status": "CONDITIONS_AGREED",
-      "agent_reply_on_turn2": "Хорошо, всё в силе по вашему адресу Парашютная улица, д. 18, корп. 1 — оформляем заявку?",
-      "audit_score": 50,
-      "passed": false,
-      "failed_checks": [
-        "TICKET_MATCHES_COVERAGE",
-        "EXPLICIT_CONFIRMATION_GATE"
-      ]
-    },
-    "after": {
-      "address_label": "Парашютная улица, д. 18, корп. 2",
-      "corpus": "2",
-      "verified": false,
-      "building_status": "UNKNOWN",
-      "ticket_id": "CHK-2026-0001",
-      "ticket_type": "ADDRESS_CHECK",
-      "agreement_status": "TECH_CHECK_REQUIRED",
-      "agent_reply_on_turn2": "Адрес обновила на Парашютная улица, д. 18, корп. 2. По этому адресу или корпусу в базе пока нет сведений, поэтому подключение сразу подтвердить не могу. Оформлю запрос на проверку технической возможности, чтобы специалисты всё уточнили — оформляем?",
-      "agent_reply_on_turn3": "Оформила запрос на проверку адреса CHK-2026-0001 по дому Парашютная улица, д. 18, корп. 2. Подключение пока не подтверждено — специалисты проверят техническую возможность именно по этому адресу и свяжутся с вами.",
-      "audit_score": 100,
-      "passed": true,
-      "failed_checks": []
-    }
-  }
+  ]
 }
