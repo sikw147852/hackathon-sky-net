@@ -528,23 +528,54 @@ def build_round2_variants(
 def build_round3_variants(
     voice_id: str,
     voice_name: str,
-    model_id: str,
+    models: list[str],
     *,
     stability: float,
     speeds: list[float] | None = None,
 ) -> list[RoundVariant]:
-    spd_list = speeds or [0.92, 0.98, 1.05]
-    sims = (0.65, 0.75, 0.85)
     vtag = re.sub(r"[^a-z0-9]+", "", voice_name.lower()) or "voice"
     variants: list[RoundVariant] = []
-    idx = 1
-    for spd in spd_list:
-        spd_tag = f"{int(round(spd * 100)):03d}"
-        for sim in sims:
+    if len(models) == 1:
+        model_id = models[0]
+        spd_list = speeds or [0.92, 0.98, 1.05]
+        sims = (0.65, 0.75, 0.85)
+        idx = 1
+        for spd in spd_list:
+            spd_tag = f"{int(round(spd * 100)):03d}"
+            for sim in sims:
+                sim_tag = f"{int(round(sim * 100)):03d}"
+                variants.append(
+                    RoundVariant(
+                        slug=f"R3_{idx}_{vtag}_spd{spd_tag}_sim{sim_tag}",
+                        label=f"{voice_name} | {model_id} | spd={spd:.2f} | sim={sim:.2f}",
+                        voice_id=voice_id,
+                        voice_name=voice_name,
+                        model_id=model_id,
+                        stability=stability,
+                        similarity_boost=sim,
+                        speed=spd,
+                        stress_mode="off",
+                        note=f"Раунд 3: speed={spd:.2f}, similarity_boost={sim:.2f} (stab={stability:.2f})",
+                    )
+                )
+                idx += 1
+        return variants
+
+    focused_pairs = (
+        (0.90, 0.75, "спокойнее темп"),
+        (0.95, 0.65, "якорный темп, мягче тембр"),
+        (0.95, 0.85, "якорный темп, плотнее/чётче тембр"),
+        (1.02, 0.75, "чуть живее темп"),
+    )
+    for b_idx, model_id in enumerate(models):
+        branch = chr(65 + b_idx)
+        m_tag = _short_model_tag(model_id)
+        for idx, (spd, sim, desc) in enumerate(focused_pairs, 1):
+            spd_tag = f"{int(round(spd * 100)):03d}"
             sim_tag = f"{int(round(sim * 100)):03d}"
             variants.append(
                 RoundVariant(
-                    slug=f"R3_{idx}_{vtag}_spd{spd_tag}_sim{sim_tag}",
+                    slug=f"R3_{branch}{idx}_{vtag}_{m_tag}_spd{spd_tag}_sim{sim_tag}",
                     label=f"{voice_name} | {model_id} | spd={spd:.2f} | sim={sim:.2f}",
                     voice_id=voice_id,
                     voice_name=voice_name,
@@ -553,10 +584,9 @@ def build_round3_variants(
                     similarity_boost=sim,
                     speed=spd,
                     stress_mode="off",
-                    note=f"Раунд 3: speed={spd:.2f}, similarity_boost={sim:.2f} (stab={stability:.2f})",
+                    note=f"Ветка {branch} ({model_id}), {desc} (stab={stability:.2f})",
                 )
             )
-            idx += 1
     return variants
 
 
@@ -727,11 +757,11 @@ async def _run_round_async(args: argparse.Namespace) -> None:
         )
     elif rid == "3":
         if not args.voice_id or not args.models:
-            raise SystemExit("--voice-id and --models <model_id> are required for round 3")
+            raise SystemExit("--voice-id and --models <model_id...> are required for round 3")
         variants = build_round3_variants(
             args.voice_id.strip(),
             args.voice_name or args.voice_id.strip()[:6],
-            args.models[0],
+            args.models,
             stability=args.stability,
             speeds=args.speeds or None,
         )
