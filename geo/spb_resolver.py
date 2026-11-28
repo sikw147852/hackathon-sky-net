@@ -284,10 +284,24 @@ def _normalize_spoken_numbers_in_address(cleaned: str) -> str:
     return out
 
 
+_CONVERSATIONAL_LEAD_RE = re.compile(
+    r"^(?:здравствуйте|добрый\s+(?:день|вечер|утро)|привет|подскажите(?:\s+пожалуйста)?|пожалуйста|"
+    r"хотим|хочу|мне|нам|нужен|нужно|подключить|подключите|проверьте|интернет|тариф|давайте|"
+    r"по\s+адресу|адрес|на)\b[\s,!.:;-]*",
+    re.I,
+)
+
+
 def extract_address_parts(raw: str) -> dict[str, str]:
     """Extract city, street text, house, corpus, building, literal, floor, flat from Russian speech."""
     cleaned = " ".join(str(raw or "").replace("дробь", "/").split())
     cleaned = cleaned.replace("ё", "е").replace("Ё", "Е")
+
+    for _ in range(10):
+        nxt = _CONVERSATIONAL_LEAD_RE.sub("", cleaned).strip(" ,.-!?")
+        if nxt == cleaned:
+            break
+        cleaned = nxt
 
     floor = ""
     flat = ""
@@ -333,7 +347,13 @@ def extract_address_parts(raw: str) -> dict[str, str]:
         literal = m[1].upper()
         cleaned = (cleaned[: m.start()] + " " + cleaned[m.end():]).strip()
 
-    cleaned = cleaned.strip(" ,.-")
+    cleaned = re.sub(
+        r"(?:\s*[.,;!]+\s*|\s+)(?:мы|нас|оба|работа\w*|созвон\w*|нужен|хочу|хотим|тариф|бюджет|подключ\w*)\b.*$",
+        "",
+        cleaned,
+        flags=re.I,
+    ).strip(" ,.-")
+
     if not re.search(r"\d", cleaned):
         if m := _SPOKEN_TAIL_NUM_RE.match(cleaned):
             val = _spoken_words_to_int(m.group("num"))
@@ -349,7 +369,7 @@ def extract_address_parts(raw: str) -> dict[str, str]:
         house = re.sub(r"\s+", "", m[1]).casefold()
         cleaned = cleaned[: m.start()].strip(" ,.-")
     elif m := re.search(
-        r"\s+(?:\bд(?:ом)?\.?\s*)?([1-9]\d{0,3}[а-яa-z]?(?:\s*/\s*[1-9]\d{0,3}[а-яa-z]?)?)\s*[,;]\s*[а-яё].+$",
+        r"\s+(?:\bд(?:ом)?\.?\s*)?([1-9]\d{0,3}[а-яa-z]?(?:\s*/\s*[1-9]\d{0,3}[а-яa-z]?)?)\s*[.,;!]\s*[а-яё].+$",
         cleaned,
         re.I,
     ):

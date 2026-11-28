@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clodex · Голосовой консультант SkyNet</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">Clodex × SkyNet Signal</span>
+      <h1>Марина — голосовой консультант домашнего интернета</h1>
+    </div>
+    <div class="controls">
+      <input id="callerIdInput" type="text" value="+79991234567" aria-label="ID звонящего" />
+      <button id="btnCall" class="btn primary">Позвонить Марине</button>
+      <button id="btnDrop" class="btn secondary">Обрыв → Перезвонить (30 мин)</button>
+    </div>
+  </header>
+
+  <main class="split">
+    <section class="panel client-panel">
+      <div class="panel-header">
+        <h2>Экран клиента</h2>
+        <div class="quick-scenarios">
+          <button class="chip" data-scen="1">Сценарий 1: Созвоны + пост-промо</button>
+          <button class="chip" data-scen="2">Сценарий 2: Смена корпуса</button>
+        </div>
+      </div>
+
+      <div id="transcript" class="transcript"></div>
+
+      <form id="turnForm" class="turn-form">
+        <input id="turnInput" type="text" placeholder="Скажите или введите реплику клиента..." autocomplete="off" />
+        <button type="submit" class="btn primary">Отправить</button>
+      </form>
+
+      <div class="section-block">
+        <h3>Подобранные варианты (сравнение сейчас / после акции)</h3>
+        <div id="tariffCards" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <section class="panel crm-panel">
+      <div class="panel-header">
+        <h2>Панель специалиста SkyNet (Live CRM)</h2>
+        <span id="nodeBadge" class="node-badge">GREETING_ROUTER</span>
+      </div>
+
+      <div class="crm-grid">
+        <div class="card">
+          <h3>Адрес и покрытие</h3>
+          <div id="addressBox" class="muted">Ожидаем адрес...</div>
+        </div>
+        <div class="card">
+          <h3>Выявленные потребности</h3>
+          <div id="needsBox" class="muted">Собираем вводные...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Скоринг тарифов и оборудования (% совпадения)</h3>
+        <div id="scoringBars" class="bars-list muted">Ожидаем расчёт...</div>
+      </div>
+
+      <div class="crm-grid">
+        <div class="card">
+          <h3>Очередь заявок (учебная БД)</h3>
+          <div id="ticketsList" class="muted">Пока нет заявок</div>
+        </div>
+        <div class="card">
+          <h3>Post-Call Аудитор (0–100)</h3>
+          <div id="auditBox" class="muted">Запустится после завершения звонка</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

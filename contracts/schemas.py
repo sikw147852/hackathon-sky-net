@@ -317,3 +317,61 @@ class ConsultState(BaseModel):
         if self.node not in (DialogNode.GREETING_ROUTER, DialogNode.EXIT):
             self.node = DialogNode.ADDRESS_CHECK
         return True
+
+
+class ExtractedTurn(BaseModel):
+    intent: IntentType | None = None
+    raw_address: str = ""
+    corpus_only: str = ""
+    floor: int | None = None
+    flat: str = ""
+    people_count: int | None = None
+    rooms_count: int | None = None
+    simultaneous_calls: int | None = None
+    work_from_home: bool | None = None
+    gaming_or_4k: bool | None = None
+    needs_tv: bool | None = None
+    tv_is_smart: bool | None = None
+    needs_external_ip: bool | None = None
+    stay_months: int | None = None
+    budget_post_promo_max_rub: int | None = None
+    has_own_router: bool | None = None
+    router_age_years: int | None = None
+    router_gigabit: bool | None = None
+    requested_tariff_id: str | None = None
+    asks_post_promo: bool = False
+    confirm_order: bool = False
+    reject_offer: bool = False
+    first_name: str = ""
+    last_name: str = ""
+    phone: str = ""
+    work_date: str = ""
+    work_time: str = ""
+    comment_for_installer: str = ""
+    reply: str = ""
+
+
+class DialogTurnResult(BaseModel):
+    session_id: str
+    reply_text: str
+    filler_category: str | None = None
+    state: ConsultState
+    ticket: TicketRecord | None = None
+    audit: AuditReport | None = None
+    should_end_call: bool = False
+    resumed_from_checkpoint: bool = False
+
+
+class WsServerEvent(BaseModel):
+    type: Literal[
+        "ready",
+        "session_resumed",
+        "transcript",
+        "filler_start",
+        "agent_reply",
+        "state_update",
+        "ticket_created",
+        "audit_report",
+        "error",
+    ]
+    payload: dict[str, Any] = Field(default_factory=dict)

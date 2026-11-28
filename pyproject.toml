@@ -28,7 +28,7 @@ voice = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["contracts*", "geo*", "skynet_domain*", "dialog*", "voice_core*", "web_ui*"]
+include = ["app*", "contracts*", "geo*", "skynet_domain*", "dialog*", "voice_core*", "web_ui*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
