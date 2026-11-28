@@ -21,6 +21,13 @@ def _env_float(src: Mapping[str, str], keys: tuple[str, ...], default: float) ->
     return default
 
 
+def _env_stress_mode(src: Mapping[str, str], default: str = "toponyms") -> str:
+    raw = str(src.get("ELEVENLABS_STRESS_MODE", "") or "").strip().lower()
+    if raw in ("off", "toponyms", "all"):
+        return raw
+    return default
+
+
 @dataclass(frozen=True)
 class AppSettings:
     llm_provider: str = "openai"
@@ -34,9 +41,13 @@ class AppSettings:
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = "bF7C2fCv7Zf30iT84wZ1"
     elevenlabs_model_id: str = "eleven_turbo_v2_5"
+    elevenlabs_fallback_model_id: str = "eleven_flash_v2_5"
     elevenlabs_stability: float = 0.25
     elevenlabs_similarity_boost: float = 0.70
     elevenlabs_speed: float = 1.10
+    elevenlabs_stress_mode: str = "toponyms"
+    elevenlabs_pronunciation_dict_id: str = ""
+    elevenlabs_pronunciation_dict_version: str = ""
     stt_provider: str = "local"
     local_stt_model: str = "gigaam-v3-e2e-ctc"
     local_stt_quantization: str = "int8"
@@ -63,11 +74,15 @@ class AppSettings:
             elevenlabs_api_key=src.get("ELEVENLABS_API_KEY", "").strip(),
             elevenlabs_voice_id=src.get("ELEVENLABS_VOICE_ID", "bF7C2fCv7Zf30iT84wZ1").strip() or "bF7C2fCv7Zf30iT84wZ1",
             elevenlabs_model_id=src.get("ELEVENLABS_MODEL_ID", "eleven_turbo_v2_5").strip() or "eleven_turbo_v2_5",
+            elevenlabs_fallback_model_id=src.get("ELEVENLABS_FALLBACK_MODEL_ID", "eleven_flash_v2_5").strip(),
             elevenlabs_stability=_env_float(src, ("ELEVENLABS_STABILITY",), 0.25),
             elevenlabs_similarity_boost=_env_float(
                 src, ("ELEVENLABS_SIMILARITY", "ELEVENLABS_SIMILARITY_BOOST"), 0.70
             ),
             elevenlabs_speed=_env_float(src, ("ELEVENLABS_SPEED",), 1.10),
+            elevenlabs_stress_mode=_env_stress_mode(src, "toponyms"),
+            elevenlabs_pronunciation_dict_id=src.get("ELEVENLABS_PRONUNCIATION_DICT_ID", "").strip(),
+            elevenlabs_pronunciation_dict_version=src.get("ELEVENLABS_PRONUNCIATION_DICT_VERSION", "").strip(),
             stt_provider=src.get("STT_PROVIDER", "local").strip().lower(),
             local_stt_model=src.get("LOCAL_STT_MODEL", "gigaam-v3-e2e-ctc").strip(),
             local_stt_quantization=src.get("LOCAL_STT_QUANTIZATION", "int8").strip(),

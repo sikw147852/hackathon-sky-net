@@ -386,8 +386,22 @@ def test_tts_transport_optimize_streaming_latency_400_fallback_and_default():
         return httpx.Response(200, content=b"\x01\x00" * 320)
 
     async def _run() -> None:
-        tts = ElevenLabsTTS(api_key="fake-tts-key")
-        assert tts.model_id == "eleven_turbo_v2_5"
+        default_tts = ElevenLabsTTS(api_key="fake-tts-key")
+        assert default_tts.model_id == "eleven_turbo_v2_5"
+        assert default_tts.optimize_streaming_latency is None
+        default_tts._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(_tts_handler),
+            http2=True,
+            trust_env=False,
+        )
+        try:
+            pcm0 = await default_tts.synthesize_pcm16("Хорошо, назовите улицу и дом.")
+            assert len(pcm0) == 640
+            assert "optimize_streaming_latency=" not in urls[0]
+        finally:
+            await default_tts.aclose()
+
+        tts = ElevenLabsTTS(api_key="fake-tts-key", optimize_streaming_latency=3)
         assert tts.optimize_streaming_latency == 3
         tts._client = httpx.AsyncClient(
             transport=httpx.MockTransport(_tts_handler),
@@ -399,14 +413,14 @@ def test_tts_transport_optimize_streaming_latency_400_fallback_and_default():
             assert len(pcm1) == 640
             assert tts.last_ttfb_ms is not None
             assert "eleven_turbo_v2_5" in tts._no_opt_latency_models
-            assert "optimize_streaming_latency=3" in urls[0]
-            assert "optimize_streaming_latency=" not in urls[1]
+            assert "optimize_streaming_latency=3" in urls[1]
+            assert "optimize_streaming_latency=" not in urls[2]
 
-            # Second call skips optimize_streaming_latency directly (no 400 roundtrip)
+            # Next call skips optimize_streaming_latency directly (no 400 roundtrip)
             pcm2 = await tts.synthesize_pcm16("Спасибо.")
             assert len(pcm2) == 640
-            assert len(urls) == 3
-            assert "optimize_streaming_latency=" not in urls[2]
+            assert len(urls) == 4
+            assert "optimize_streaming_latency=" not in urls[3]
         finally:
             await tts.aclose()
 

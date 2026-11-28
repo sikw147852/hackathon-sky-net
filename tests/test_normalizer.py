@@ -176,7 +176,67 @@ def test_tts_previous_text_skips_fillers_and_config_reads_env(monkeypatch):
     monkeypatch.setenv("ELEVENLABS_STABILITY", "0.35")
     monkeypatch.setenv("ELEVENLABS_SIMILARITY", "0.75")
     monkeypatch.setenv("ELEVENLABS_SPEED", "1.05")
+    monkeypatch.setenv("ELEVENLABS_STRESS_MODE", "off")
+    monkeypatch.setenv("ELEVENLABS_FALLBACK_MODEL_ID", "eleven_flash_v2_5")
     cfg = AppSettings.from_env(env_file=None)
     assert cfg.elevenlabs_stability == 0.35
     assert cfg.elevenlabs_similarity_boost == 0.75
     assert cfg.elevenlabs_speed == 1.05
+    assert cfg.elevenlabs_stress_mode == "off"
+    assert cfg.elevenlabs_fallback_model_id == "eleven_flash_v2_5"
+
+
+def test_elevenlabs_tts_defaults_stress_modes_and_v3_snapping():
+    import asyncio
+    import json
+    import httpx
+
+    default_tts = ElevenLabsTTS(api_key="")
+    assert default_tts.voice6_tuning is False
+    assert default_tts.stress_mode == "toponyms"
+    assert default_tts.optimize_streaming_latency is None
+
+    captured_payloads: list[dict] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, content=b"\x01\x00" * 160)
+
+    sample = "Комендантский проспект 17, тариф за 575 рублей, 400 Мбит/с."
+
+    async def _run() -> None:
+        # 1) stress_mode="off" -> zero U+0301 in payload
+        tts_off = ElevenLabsTTS(api_key="k", stress_mode="off")
+        tts_off._client = httpx.AsyncClient(transport=httpx.MockTransport(_handler), trust_env=False)
+        try:
+            await tts_off.synthesize_pcm16(sample)
+        finally:
+            await tts_off.aclose()
+
+        # 2) stress_mode="toponyms" -> U+0301 only on SPb toponym, not common words
+        tts_topo = ElevenLabsTTS(api_key="k", stress_mode="toponyms")
+        tts_topo._client = httpx.AsyncClient(transport=httpx.MockTransport(_handler), trust_env=False)
+        try:
+            await tts_topo.synthesize_pcm16(sample)
+        finally:
+            await tts_topo.aclose()
+
+        # 3) eleven_v3 -> snaps stability=0.35 -> 0.5 and omits previous_text
+        tts_v3 = ElevenLabsTTS(api_key="k", model_id="eleven_v3", stability=0.35, stress_mode="off")
+        tts_v3._client = httpx.AsyncClient(transport=httpx.MockTransport(_handler), trust_env=False)
+        try:
+            await tts_v3.synthesize_pcm16("Добрый день.", previous_text="Предыдущая реплика.")
+        finally:
+            await tts_v3.aclose()
+
+    asyncio.run(_run())
+    assert len(captured_payloads) == 3
+
+    p_off, p_topo, p_v3 = captured_payloads
+    assert "\u0301" not in p_off["text"]
+    assert "Коменда\u0301нтский" in p_topo["text"]
+    for plain in ("тариф", "рублей", "четыреста"):
+        assert plain in p_topo["text"].casefold()
+    assert "\u0301" not in p_topo["text"].replace("Коменда\u0301нтский", "")
+    assert p_v3["voice_settings"]["stability"] == 0.5
+    assert "previous_text" not in p_v3

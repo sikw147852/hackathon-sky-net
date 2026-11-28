@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline-from-OpenAI ElevenLabs Voice #6 A/B tuning bench (16 kHz browser MP3 output)."""
+"""Offline-from-OpenAI ElevenLabs native Russian casting & A/B tuning bench (16 kHz browser MP3 output)."""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +23,7 @@ from voice_core.normalizer import normalize_for_tts  # noqa: E402
 from voice_core.tts_elevenlabs import VOICE6_ID, ElevenLabsTTS  # noqa: E402
 
 OUT_DIR = REPO_ROOT / "docs" / "voice-ab"
+CASTING_OUT_DIR = OUT_DIR / "casting"
 
 REFERENCE_PHRASES: tuple[dict[str, str], ...] = (
     {
@@ -55,63 +56,207 @@ class VoiceVariant:
     stability: float
     similarity_boost: float
     speed: float
+    stress_mode: str
+    note: str
+
+
+@dataclass(frozen=True)
+class CastingCandidate:
+    slug: str
+    label: str
+    voice_id: str
+    source: str
+    model_id: str
+    stability: float
+    similarity_boost: float
+    speed: float
+    stress_mode: str
     note: str
 
 
 VARIANTS: tuple[VoiceVariant, ...] = (
     VoiceVariant(
-        slug="v1_turbo_stab025_spd110",
-        label="turbo_v2_5 | stab=0.25 | sim=0.70 | speed=1.10 (текущий дефолт)",
-        model_id="eleven_turbo_v2_5",
-        stability=0.25,
-        similarity_boost=0.70,
-        speed=1.10,
-        note="Базовый якорь из AutoBuy",
-    ),
-    VoiceVariant(
-        slug="v2_turbo_stab035_spd105",
-        label="turbo_v2_5 | stab=0.35 | sim=0.70 | speed=1.05",
+        slug="t1_turbo25_nostress_stab35_spd102",
+        label="turbo_v2_5 | stress=off | stab=0.35 | sim=0.75 | speed=1.02",
         model_id="eleven_turbo_v2_5",
         stability=0.35,
-        similarity_boost=0.70,
-        speed=1.05,
-        note="Чуть ровнее подача и спокойнее темп",
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Чистый русский без U+0301 на turbo_v2_5",
     ),
     VoiceVariant(
-        slug="v3_turbo_stab035_spd100",
-        label="turbo_v2_5 | stab=0.35 | sim=0.70 | speed=1.00",
+        slug="t2_turbo25_toponyms_stab35_spd102",
+        label="turbo_v2_5 | stress=toponyms | stab=0.35 | sim=0.75 | speed=1.02",
         model_id="eleven_turbo_v2_5",
         stability=0.35,
-        similarity_boost=0.70,
-        speed=1.00,
-        note="Естественный темп 1.00 с живой интонацией",
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="toponyms",
+        note="Ударения только на топонимах СПб (финал AutoBuy)",
     ),
     VoiceVariant(
-        slug="v4_turbo_stab045_spd100",
-        label="turbo_v2_5 | stab=0.45 | sim=0.70 | speed=1.00",
+        slug="t3_turbo25_toponyms_stab45_spd100",
+        label="turbo_v2_5 | stress=toponyms | stab=0.45 | sim=0.75 | speed=1.00",
         model_id="eleven_turbo_v2_5",
         stability=0.45,
-        similarity_boost=0.70,
+        similarity_boost=0.75,
         speed=1.00,
-        note="Максимум стабильности и дикции при темпе 1.00",
+        stress_mode="toponyms",
+        note="Максимально ровная дикция и спокойный темп",
     ),
     VoiceVariant(
-        slug="v5_flash_stab035_spd105",
-        label="flash_v2_5 | stab=0.35 | sim=0.70 | speed=1.05",
+        slug="t4_v4turbo_nostress_stab50_spd102",
+        label="eleven_v4_turbo | stress=off | stab=0.50 | sim=0.75 | speed=1.02",
+        model_id="eleven_v4_turbo",
+        stability=0.50,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Модель v4_turbo без искусственных ударений",
+    ),
+    VoiceVariant(
+        slug="t5_multiv2_toponyms_stab40_spd102",
+        label="multilingual_v2 | stress=toponyms | stab=0.40 | sim=0.75 | speed=1.02",
+        model_id="eleven_multilingual_v2",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="toponyms",
+        note="Самая чистая просодия multilingual_v2 с топонимами",
+    ),
+    VoiceVariant(
+        slug="t6_flash25_nostress_stab40_spd105",
+        label="flash_v2_5 | stress=off | stab=0.40 | sim=0.75 | speed=1.05",
         model_id="eleven_flash_v2_5",
-        stability=0.35,
-        similarity_boost=0.70,
+        stability=0.40,
+        similarity_boost=0.75,
         speed=1.05,
-        note="Минимальная задержка flash_v2_5 со спокойным темпом",
+        stress_mode="off",
+        note="Минимальная задержка flash_v2_5 без U+0301",
     ),
-    VoiceVariant(
-        slug="v6_flash_stab025_spd110",
-        label="flash_v2_5 | stab=0.25 | sim=0.70 | speed=1.10",
-        model_id="eleven_flash_v2_5",
-        stability=0.25,
-        similarity_boost=0.70,
-        speed=1.10,
-        note="Минимальная задержка flash_v2_5 с текущими настройками",
+)
+
+CASTING_CANDIDATES: tuple[CastingCandidate, ...] = (
+    CastingCandidate(
+        slug="01_marusya_customer_care",
+        label="Marusya G – Trusted Customer Care",
+        voice_id="sNQyZH8Wfcnv7zh3rHxR",
+        source="Библиотека",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Библиотека: Marusya G – Trusted Customer Care (создана для поддержки)",
+    ),
+    CastingCandidate(
+        slug="02_polina_ivr_friendly",
+        label="Polina - Confident and Friendly",
+        voice_id="wUndevsXFk0ArF7vJ61U",
+        source="Библиотека",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Библиотека: Polina - Confident and Friendly (IVR / колл-центр)",
+    ),
+    CastingCandidate(
+        slug="03_alisa_natural_ru",
+        label="Alisa - Natural Russian Female",
+        voice_id="t6lBrEl93uCiLR1Lgm8v",
+        source="Библиотека",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Библиотека: Alisa - Natural Russian Female (23–30 лет, чистый нейтральный русский)",
+    ),
+    CastingCandidate(
+        slug="04_nastya_conversational",
+        label="Nastya",
+        voice_id="YjESejviApN7SHrbfnA2",
+        source="Библиотека",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Библиотека: Nastya (#1 популярный разговорный женский RU)",
+    ),
+    CastingCandidate(
+        slug="05_alina_account",
+        label="Alina - Calm and Natural",
+        voice_id="USJ5Rjf2LwNEcibI3sN4",
+        source="Твой аккаунт",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Твой аккаунт: Alina - Calm and Natural (для виртуальных ассистентов)",
+    ),
+    CastingCandidate(
+        slug="06_dasha_account",
+        label="Dasha - Podcast Host",
+        voice_id="sk83Bye6Z8drwXh0KBFz",
+        source="Твой аккаунт",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Твой аккаунт: Dasha - Podcast Host (21 год, мягкий живой русский)",
+    ),
+    CastingCandidate(
+        slug="07_nataly_account",
+        label="Nataly Vershinina - Calm & Friendly",
+        voice_id="BE01v3e9mZOvL75SsISY",
+        source="Твой аккаунт",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Твой аккаунт: Nataly Vershinina - Calm & Friendly",
+    ),
+    CastingCandidate(
+        slug="08_irina_account",
+        label="Irina - Soft, Warm and Gentle",
+        voice_id="tHvkdDYIKRZSsD8v6JWR",
+        source="Твой аккаунт",
+        model_id="eleven_turbo_v2_5",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Твой аккаунт: Irina - Soft, Warm and Gentle",
+    ),
+    CastingCandidate(
+        slug="09_marusya_v4_turbo_nostress",
+        label="Marusya G (eleven_v4_turbo)",
+        voice_id="sNQyZH8Wfcnv7zh3rHxR",
+        source="Библиотека",
+        model_id="eleven_v4_turbo",
+        stability=0.50,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="off",
+        note="Сравнение модели: Marusya G на eleven_v4_turbo (без U+0301)",
+    ),
+    CastingCandidate(
+        slug="10_marusya_multiv2_toponyms",
+        label="Marusya G (eleven_multilingual_v2 + топонимы)",
+        voice_id="sNQyZH8Wfcnv7zh3rHxR",
+        source="Библиотека",
+        model_id="eleven_multilingual_v2",
+        stability=0.40,
+        similarity_boost=0.75,
+        speed=1.02,
+        stress_mode="toponyms",
+        note="Сравнение модели: Marusya G на eleven_multilingual_v2 (ударения только на топонимах)",
     ),
 )
 
@@ -168,25 +313,49 @@ def _rms_dbfs(pcm16: bytes) -> float:
     return round(10.0 * math.log10(mean_sq / (32768.0 * 32768.0)), 2)
 
 
-async def run_bench(out_dir: Path, *, voice_id: str, api_key: str) -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    dsp = BrowserOutboundDSP(sample_rate=16000)
-    gap_pcm = b"\x00" * int(16000 * 2 * 0.65)
+def _spoken_for_mode(raw_text: str, stress_mode: str) -> str:
+    return normalize_for_tts(
+        raw_text,
+        add_stress=(stress_mode != "off"),
+        toponyms_only=(stress_mode == "toponyms"),
+        voice6_tuning=False,
+        tune_pauses=True,
+    )
 
-    results: list[dict[str, Any]] = []
-    for var in VARIANTS:
+
+async def _synth_track(
+    sem: asyncio.Semaphore,
+    out_dir: Path,
+    dsp: BrowserOutboundDSP,
+    *,
+    api_key: str,
+    voice_id: str,
+    slug: str,
+    label: str,
+    source: str,
+    model_id: str,
+    stability: float,
+    similarity_boost: float,
+    speed: float,
+    stress_mode: str,
+    note: str,
+) -> dict[str, Any]:
+    gap_pcm = b"\x00" * int(16000 * 2 * 0.65)
+    async with sem:
         tts = ElevenLabsTTS(
             api_key=api_key,
             voice_id=voice_id,
-            model_id=var.model_id,
+            model_id=model_id,
             fallback_model_id="",
-            stability=var.stability,
-            similarity_boost=var.similarity_boost,
-            speed=var.speed,
-            toponyms_only=True,
-            voice6_tuning=True,
+            stability=stability,
+            similarity_boost=similarity_boost,
+            speed=speed,
+            stress_mode=stress_mode,
+            voice6_tuning=False,
             apply_text_normalization="off",
             output_format="pcm_16000",
+            optimize_streaming_latency=None,
+            first_chunk_timeout_s=8.0,
         )
         combined = bytearray()
         turns_info: list[dict[str, Any]] = []
@@ -194,13 +363,7 @@ async def run_bench(out_dir: Path, *, voice_id: str, api_key: str) -> dict[str, 
         try:
             for idx, item in enumerate(REFERENCE_PHRASES):
                 raw_text = item["text"]
-                spoken = normalize_for_tts(
-                    raw_text,
-                    add_stress=True,
-                    toponyms_only=True,
-                    voice6_tuning=True,
-                    tune_pauses=True,
-                )
+                spoken = _spoken_for_mode(raw_text, stress_mode)
                 pcm = await tts.synthesize_pcm16(raw_text, previous_text=prev_raw)
                 flat = dsp.process_utterance_flat(pcm)
                 dur_s = round(len(flat) / 2.0 / 16000.0, 2)
@@ -220,33 +383,105 @@ async def run_bench(out_dir: Path, *, voice_id: str, api_key: str) -> dict[str, 
         finally:
             await tts.aclose()
 
-        out_path = _encode_mono_mp3_or_wav(bytes(combined), out_dir, var.slug, sample_rate=16000)
-        total_dur_s = round(len(combined) / 2.0 / 16000.0, 2)
-        ttfbs = [t["ttfb_ms"] for t in turns_info if t["ttfb_ms"] is not None]
-        avg_ttfb = round(sum(ttfbs) / len(ttfbs), 1) if ttfbs else None
-        results.append({
-            **asdict(var),
-            "voice_id": voice_id,
-            "audio_file": out_path.name,
-            "file_bytes": out_path.stat().st_size,
-            "total_duration_s": total_dur_s,
-            "avg_ttfb_ms": avg_ttfb,
-            "turns": turns_info,
-        })
-        print(f"[OK] {var.slug} -> {out_path.name} ({total_dur_s}s, avg_ttfb={avg_ttfb}ms, {out_path.stat().st_size} bytes)")
+    out_path = _encode_mono_mp3_or_wav(bytes(combined), out_dir, slug, sample_rate=16000)
+    total_dur_s = round(len(combined) / 2.0 / 16000.0, 2)
+    ttfbs = [t["ttfb_ms"] for t in turns_info if t["ttfb_ms"] is not None]
+    avg_ttfb = round(sum(ttfbs) / len(ttfbs), 1) if ttfbs else None
+    print(
+        f"[OK] {slug} ({voice_id} | {model_id} | stress={stress_mode}) -> "
+        f"{out_path.name} ({total_dur_s}s, avg_ttfb={avg_ttfb}ms, {out_path.stat().st_size} bytes)"
+    )
+    return {
+        "slug": slug,
+        "label": label,
+        "voice_id": voice_id,
+        "source": source,
+        "model_id": model_id,
+        "stability": stability,
+        "similarity_boost": similarity_boost,
+        "speed": speed,
+        "stress_mode": stress_mode,
+        "note": note,
+        "status": "ok",
+        "audio_file": out_path.name,
+        "file_bytes": out_path.stat().st_size,
+        "total_duration_s": total_dur_s,
+        "avg_ttfb_ms": avg_ttfb,
+        "turns": turns_info,
+    }
+
+
+async def run_bench(
+    out_dir: Path,
+    *,
+    mode: str,
+    voice_id: str,
+    api_key: str,
+    concurrency: int = 3,
+) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dsp = BrowserOutboundDSP(sample_rate=16000)
+    sem = asyncio.Semaphore(max(1, concurrency))
+
+    if mode == "casting":
+        jobs = [
+            {
+                "voice_id": c.voice_id,
+                "slug": c.slug,
+                "label": c.label,
+                "source": c.source,
+                "model_id": c.model_id,
+                "stability": c.stability,
+                "similarity_boost": c.similarity_boost,
+                "speed": c.speed,
+                "stress_mode": c.stress_mode,
+                "note": c.note,
+            }
+            for c in CASTING_CANDIDATES
+        ]
+    else:
+        jobs = [
+            {
+                "voice_id": voice_id,
+                "slug": v.slug,
+                "label": v.label,
+                "source": "tune",
+                "model_id": v.model_id,
+                "stability": v.stability,
+                "similarity_boost": v.similarity_boost,
+                "speed": v.speed,
+                "stress_mode": v.stress_mode,
+                "note": v.note,
+            }
+            for v in VARIANTS
+        ]
+
+    async def _safe_job(job: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await _synth_track(sem, out_dir, dsp, api_key=api_key, **job)
+        except Exception as exc:
+            print(f"[ERR] {job['slug']} ({job['voice_id']} | {job['model_id']}): {exc}", file=sys.stderr)
+            return {
+                **job,
+                "status": "error",
+                "error": str(exc),
+                "audio_file": None,
+                "file_bytes": 0,
+                "total_duration_s": 0.0,
+                "avg_ttfb_ms": None,
+                "turns": [],
+            }
+
+    results = list(await asyncio.gather(*(_safe_job(job) for job in jobs)))
 
     manifest = {
-        "voice_id": voice_id,
+        "mode": mode,
+        "voice_id": voice_id if mode == "tune" else "casting-multi",
         "phrases": [
             {
                 **p,
-                "spoken_tts": normalize_for_tts(
-                    p["text"],
-                    add_stress=True,
-                    toponyms_only=True,
-                    voice6_tuning=True,
-                    tune_pauses=True,
-                ),
+                "spoken_off": _spoken_for_mode(p["text"], "off"),
+                "spoken_toponyms": _spoken_for_mode(p["text"], "toponyms"),
             }
             for p in REFERENCE_PHRASES
         ],
@@ -254,36 +489,46 @@ async def run_bench(out_dir: Path, *, voice_id: str, api_key: str) -> dict[str, 
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    title = (
+        "# Кастинг нативных русских голосов для Марины (16 kHz)"
+        if mode == "casting"
+        else f"# Voice A/B Tuning Set (`{voice_id}`, 16 kHz)"
+    )
     md_lines = [
-        f"# Voice A/B Listening Set (`{voice_id}`, 16 kHz)",
+        title,
         "",
-        "Выберите понравившийся файл на слух и запишите его параметры в `.env`:",
-        "`ELEVENLABS_MODEL_ID`, `ELEVENLABS_STABILITY`, `ELEVENLABS_SIMILARITY`, `ELEVENLABS_SPEED`.",
+        "Выберите понравившийся вариант на слух и зафиксируйте `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID`,",
+        "`ELEVENLABS_STABILITY`, `ELEVENLABS_SIMILARITY`, `ELEVENLABS_SPEED`, `ELEVENLABS_STRESS_MODE` в `.env`.",
         "",
         "## Варианты",
         "",
-        "| Файл | Модель | Stability | Similarity | Speed | Длит. | Avg TTFB | Комментарий |",
-        "|---|---|---:|---:|---:|---:|---:|---|",
+        "| Файл | Голос (`voice_id`) | Модель | Stress | Stability | Similarity | Speed | Длит. | Avg TTFB | Комментарий |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for r in results:
+        file_col = f"`{r['audio_file']}`" if r.get("audio_file") else f"ERR: `{r.get('error', '')[:45]}`"
+        voice_col = f"{r['label']} (`{r['voice_id']}`)" if mode == "casting" else f"`{r['voice_id']}`"
         md_lines.append(
-            f"| `{r['audio_file']}` | `{r['model_id']}` | {r['stability']:.2f} | "
-            f"{r['similarity_boost']:.2f} | {r['speed']:.2f} | {r['total_duration_s']}s | "
-            f"{r['avg_ttfb_ms']} ms | {r['note']} |"
+            f"| {file_col} | {voice_col} | `{r['model_id']}` | `{r['stress_mode']}` | "
+            f"{r['stability']:.2f} | {r['similarity_boost']:.2f} | {r['speed']:.2f} | "
+            f"{r['total_duration_s']}s | {r['avg_ttfb_ms']} ms | {r['note']} |"
         )
-    md_lines.extend(["", "## Эталонные фразы (до / после `normalize_for_tts`)", ""])
+    md_lines.extend(["", "## Эталонные фразы (текст в TTS без U+0301 и с `toponyms`)", ""])
     for p in manifest["phrases"]:
         md_lines.append(f"- **{p['stage']}** (`{p['id']}`)")
         md_lines.append(f"  - Текст: `{p['text']}`")
-        md_lines.append(f"  - В TTS: `{p['spoken_tts']}`")
+        md_lines.append(f"  - `stress=off`: `{p['spoken_off']}`")
+        md_lines.append(f"  - `stress=toponyms`: `{p['spoken_toponyms']}`")
     (out_dir / "README.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     return manifest
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Synthesize ElevenLabs A/B listening samples for Marina.")
-    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser = argparse.ArgumentParser(description="Synthesize ElevenLabs native RU casting or A/B tuning samples for Marina.")
+    parser.add_argument("--mode", choices=("casting", "tune"), default="tune")
+    parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--voice-id", type=str, default="")
+    parser.add_argument("--concurrency", type=int, default=3)
     args = parser.parse_args()
 
     cfg = AppSettings.from_env(env_file=REPO_ROOT / ".env")
@@ -291,9 +536,19 @@ def main() -> int:
     if not api_key:
         print("ERROR: ELEVENLABS_API_KEY is empty in .env / environment", file=sys.stderr)
         return 1
+    out_dir = args.out_dir or (CASTING_OUT_DIR if args.mode == "casting" else OUT_DIR)
     voice_id = (args.voice_id or cfg.elevenlabs_voice_id or VOICE6_ID).strip()
-    asyncio.run(run_bench(args.out_dir, voice_id=voice_id, api_key=api_key))
-    return 0
+    manifest = asyncio.run(
+        run_bench(
+            out_dir,
+            mode=args.mode,
+            voice_id=voice_id,
+            api_key=api_key,
+            concurrency=args.concurrency,
+        )
+    )
+    ok_count = sum(1 for v in manifest["variants"] if v.get("status") == "ok")
+    return 0 if ok_count > 0 else 1
 
 
 if __name__ == "__main__":

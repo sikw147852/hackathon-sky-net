@@ -60,13 +60,21 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         storage=storage,
         extractor=extractor,
     )
+    dict_locators = (
+        [{"pronunciation_dictionary_id": cfg.elevenlabs_pronunciation_dict_id, "version_id": cfg.elevenlabs_pronunciation_dict_version}]
+        if (cfg.elevenlabs_pronunciation_dict_id and cfg.elevenlabs_pronunciation_dict_version)
+        else None
+    )
     tts = ElevenLabsTTS(
         api_key=cfg.elevenlabs_api_key,
         voice_id=cfg.elevenlabs_voice_id,
         model_id=cfg.elevenlabs_model_id,
+        fallback_model_id=cfg.elevenlabs_fallback_model_id,
         stability=cfg.elevenlabs_stability,
         similarity_boost=cfg.elevenlabs_similarity_boost,
         speed=cfg.elevenlabs_speed,
+        stress_mode=cfg.elevenlabs_stress_mode,
+        pronunciation_dictionary_locators=dict_locators,
     )
     stt_engine = LocalOnnxSttEngine(
         model_name=cfg.local_stt_model,
@@ -134,6 +142,8 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
             "status": "ok",
             "voice_id": cfg.elevenlabs_voice_id,
             "tts_configured": bool(cfg.elevenlabs_api_key),
+            "tts_model": cfg.elevenlabs_model_id,
+            "tts_stress_mode": cfg.elevenlabs_stress_mode,
             "llm_configured": extractor.is_configured,
             "llm_provider": cfg.llm_provider,
             "llm_model": cfg.llm_model,

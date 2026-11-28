@@ -36,6 +36,10 @@ def _is_filler_text(text: str) -> bool:
     return bool(norm and norm in _FILLER_TEXT_SET)
 
 
+def _snap_v3_stability(val: float) -> float:
+    return min((0.0, 0.5, 1.0), key=lambda x: abs(x - val))
+
+
 class ElevenLabsTTS:
     """Async streaming TTS client with warm TLS pool and RAM pre-cache for static bridge phrases."""
 
@@ -50,10 +54,12 @@ class ElevenLabsTTS:
         similarity_boost: float = 0.70,
         speed: float = 1.10,
         toponyms_only: bool = True,
-        voice6_tuning: bool | None = None,
+        voice6_tuning: bool = False,
+        stress_mode: str | None = None,
+        pronunciation_dictionary_locators: list[dict[str, str]] | None = None,
         apply_text_normalization: str = "off",
         output_format: str = "pcm_16000",
-        optimize_streaming_latency: int | None = 3,
+        optimize_streaming_latency: int | None = None,
         first_chunk_timeout_s: float = 3.0,
     ) -> None:
         self.api_key = api_key.strip()
@@ -64,7 +70,14 @@ class ElevenLabsTTS:
         self.similarity_boost = similarity_boost
         self.speed = speed
         self.toponyms_only = toponyms_only
-        self.voice6_tuning = (self.voice_id == VOICE6_ID) if voice6_tuning is None else voice6_tuning
+        self.voice6_tuning = bool(voice6_tuning)
+        if stress_mode is None:
+            resolved_stress = "toponyms" if toponyms_only else "all"
+        else:
+            cand = str(stress_mode).strip().lower()
+            resolved_stress = cand if cand in ("off", "toponyms", "all") else "toponyms"
+        self.stress_mode = resolved_stress
+        self.pronunciation_dictionary_locators = list(pronunciation_dictionary_locators or [])
         self.apply_text_normalization = apply_text_normalization
         self.output_format = output_format
         self.optimize_streaming_latency = optimize_streaming_latency
@@ -72,6 +85,8 @@ class ElevenLabsTTS:
         self.last_ttfb_ms: float | None = None
         self._last_non_filler_text: str = ""
         self._no_opt_latency_models: set[str] = set()
+        self._no_text_norm_models: set[str] = set()
+        self._no_speed_models: set[str] = set()
         self._last_activity_mono: float = 0.0
         self._keepalive_task: asyncio.Task[None] | None = None
         self._client: httpx.AsyncClient | None = None
@@ -153,32 +168,54 @@ class ElevenLabsTTS:
             url += f"&optimize_streaming_latency={int(self.optimize_streaming_latency)}"
         return url
 
-    async def _stream_model(self, model_id: str, spoken: str, previous_text: str) -> AsyncIterator[bytes]:
-        client = self._ensure_client()
-        self.last_ttfb_ms = None
+    def _build_request_body(self, model_id: str, spoken: str, previous_text: str) -> dict[str, Any]:
+        is_v3 = model_id.startswith("eleven_v3")
+        voice_settings: dict[str, Any] = {
+            "stability": _snap_v3_stability(self.stability) if is_v3 else self.stability,
+            "similarity_boost": self.similarity_boost,
+        }
+        if model_id not in self._no_speed_models:
+            voice_settings["speed"] = self.speed
         body: dict[str, Any] = {
             "text": spoken,
             "model_id": model_id,
             "language_code": "ru",
-            "apply_text_normalization": self.apply_text_normalization,
-            "voice_settings": {
-                "stability": self.stability,
-                "similarity_boost": self.similarity_boost,
-                "speed": self.speed,
-            },
+            "voice_settings": voice_settings,
         }
-        if previous_text and not model_id.startswith("eleven_v3"):
+        if self.apply_text_normalization and model_id not in self._no_text_norm_models:
+            body["apply_text_normalization"] = self.apply_text_normalization
+        if previous_text and not is_v3:
             body["previous_text"] = previous_text
+        if self.pronunciation_dictionary_locators:
+            body["pronunciation_dictionary_locators"] = self.pronunciation_dictionary_locators
+        return body
 
-        for use_opt in (True, False):
-            url = self._build_stream_url(model_id, include_opt_latency=use_opt)
+    async def _stream_model(self, model_id: str, spoken: str, previous_text: str) -> AsyncIterator[bytes]:
+        client = self._ensure_client()
+        self.last_ttfb_ms = None
+
+        for _attempt in range(3):
+            url = self._build_stream_url(model_id, include_opt_latency=True)
+            body = self._build_request_body(model_id, spoken, previous_text)
             t0 = time.perf_counter()
             got_first = False
             async with client.stream("POST", url, json=body) as resp:
-                if resp.status_code in (400, 422) and use_opt and "optimize_streaming_latency=" in url:
-                    await resp.aread()
-                    self._no_opt_latency_models.add(model_id)
-                    continue
+                if resp.status_code in (400, 422):
+                    detail = (await resp.aread()).decode("utf-8", errors="ignore")
+                    low = detail.lower()
+                    retried = False
+                    if "optimize_streaming_latency" in low and "optimize_streaming_latency=" in url:
+                        self._no_opt_latency_models.add(model_id)
+                        retried = True
+                    if "apply_text_normalization" in low and model_id not in self._no_text_norm_models:
+                        self._no_text_norm_models.add(model_id)
+                        retried = True
+                    if "speed" in low and model_id not in self._no_speed_models:
+                        self._no_speed_models.add(model_id)
+                        retried = True
+                    if retried:
+                        continue
+                    raise RuntimeError(f"ElevenLabs HTTP {resp.status_code}: {detail[:200]}")
                 if resp.status_code >= 400:
                     detail = (await resp.aread()).decode("utf-8", errors="ignore")[:200]
                     raise RuntimeError(f"ElevenLabs HTTP {resp.status_code}: {detail}")
@@ -218,11 +255,14 @@ class ElevenLabsTTS:
     ) -> AsyncIterator[bytes]:
         if not self.api_key:
             return
+        add_stress = self.stress_mode != "off"
+        toponyms_only = self.stress_mode == "toponyms"
+        voice6_tuning = bool(self.voice6_tuning) and add_stress
         spoken = normalize_for_tts(
             text,
-            add_stress=True,
-            toponyms_only=self.toponyms_only,
-            voice6_tuning=self.voice6_tuning,
+            add_stress=add_stress,
+            toponyms_only=toponyms_only,
+            voice6_tuning=voice6_tuning,
             tune_pauses=True,
         )
         if not spoken:
@@ -284,6 +324,8 @@ class ElevenLabsTTS:
                 f"{self.stability:.3f}",
                 f"{self.similarity_boost:.3f}",
                 str(self.voice6_tuning),
+                self.stress_mode,
+                str(self.optimize_streaming_latency),
                 phrase,
             ])
             digest = hashlib.sha256(sig.encode("utf-8")).hexdigest()[:20]

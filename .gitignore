@@ -33,5 +33,7 @@ data/runtime/
 models/
 
 # Voice A/B tuning audio
+docs/voice-ab/**/*.mp3
+docs/voice-ab/**/*.wav
 docs/voice-ab/*.mp3
 docs/voice-ab/*.wav
