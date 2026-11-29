@@ -1,0 +1,22 @@
+{
+  "name": "skynet-demo-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright + Remotion product demo studio for Clodex x SkyNet Signal",
+  "scripts": {
+    "preview": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts SkyNetDemo ../docs/clodex-skynet-demo.mp4 --codec=h264 --pixel-format=yuv420p --audio-codec=aac --crf=22"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "@remotion/renderer": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.6.3"
+  }
+}

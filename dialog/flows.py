@@ -1305,10 +1305,27 @@ def format_missing_order_prompt(
     return f"{lead}назовите {fields_str}.".strip()
 
 
+_WEEKDAY_SLOT_LABELS: dict[str, str] = {
+    "сегодня": "сегодня",
+    "завтра": "завтра",
+    "послезавтра": "послезавтра",
+    "выходные": "в выходные",
+    "будни": "в будни",
+    "понедельник": "в понедельник",
+    "вторник": "во вторник",
+    "среда": "в среду",
+    "среду": "в среду",
+    "четверг": "в четверг",
+    "пятница": "в пятницу",
+    "пятницу": "в пятницу",
+}
+
+
 def _format_slot_day(work_date: str) -> str:
     raw = str(work_date or "").strip()
-    if raw in ("Сегодня", "Завтра", "Послезавтра", "Выходные", "Будни", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница"):
-        return raw.lower()
+    mapped = _WEEKDAY_SLOT_LABELS.get(raw.casefold())
+    if mapped:
+        return mapped
     return raw
 
 

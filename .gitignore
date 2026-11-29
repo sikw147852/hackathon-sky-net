@@ -38,3 +38,8 @@ docs/voice-ab/**/*.wav
 docs/voice-ab/*.mp3
 docs/voice-ab/*.wav
 docs/voice-ab/rounds/
+
+# Demo video studio build/capture artifacts
+demo_studio/node_modules/
+demo_studio/public/captures/
+demo_studio/out/

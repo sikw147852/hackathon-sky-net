@@ -203,7 +203,8 @@ _ALL_NUM_WORDS = "|".join(
     sorted((*_NUM_HUNDREDS, *_NUM_TENS, *_NUM_UNITS, *_ORDINAL_SMALL), key=len, reverse=True)
 )
 _CORPUS_WORD_RE = re.compile(
-    rf"\b(?:(?P<kw>корпус[ае]?|корп\.?|к\.?)\s+(?P<num>\d+[а-яa-z]?|{_ALL_NUM_WORDS})|"
+    rf"\b(?:(?P<kw>корпус[ае]?|корп\.?|к\.?)\s+(?P<num>\d+[а-яa-z]?|{_ALL_NUM_WORDS})"
+    rf"(?!\s*(?::\d{{2}}\b|час\w*|дня\b|утра\b|вечера\b|ночи\b|мину\w*|числ\w*|обед\w*|половине\b))|"
     rf"(?P<ord>{'|'.join(sorted(_ORDINAL_SMALL, key=len, reverse=True))})\s+корпус[ае]?)\b",
     re.I,
 )
@@ -329,7 +330,25 @@ def extract_corpus_only_update(raw: str) -> str | None:
     norm = " ".join(str(raw or "").casefold().replace("ё", "е").split())
     if not norm:
         return None
-    if m := _CORPUS_WORD_RE.search(norm):
+    # Strip explicit clock expressions before matching "к <час>" as a corpus
+    clock_scrubbed = re.sub(r"\b\d{1,2}:\d{2}\b", " ", norm)
+    clock_scrubbed = re.sub(
+        r"\b(?:с|к|в|около)\s+(?:\d{1,2}|час\w*|дву\w*|тр[её]\w*|четыр\w*|пят\w*|шест\w*|сем\w*|восьм\w*|девят\w*|десят\w*|одиннадцат\w*|двенадцат\w*)"
+        r"\s*(?:час\w*|утра|дня|вечера|ночи)\b",
+        " ",
+        clock_scrubbed,
+    )
+    is_schedule_ctx = bool(
+        re.search(
+            r"\b(?:встрет\w*|удобн\w*|мастер\w*|приед\w*|подъед\w*|понедельник|вторник|сред[аеу]|четверг|"
+            r"пятниц\w*|суббот\w*|воскресен\w*|завтра|сегодня|послезавтра|выходн\w*|будн\w*|час\w*|утра|дня|вечера|ночи)\b|:\d{2}",
+            norm,
+        )
+    )
+    if m := _CORPUS_WORD_RE.search(clock_scrubbed):
+        kw = (m.groupdict().get("kw") or "").strip().casefold()
+        if kw == "к" and is_schedule_ctx:
+            return None
         token = (m.group("num") or m.group("ord") or "").strip()
         if re.fullmatch(r"\d+[а-яa-z]?", token):
             return token
@@ -430,7 +449,11 @@ def extract_address_parts(raw: str) -> dict[str, str]:
     ).strip(" ,.-")
 
     corpus = building = literal = ""
-    if m := re.search(r"\b(?:корпус|корп\.?|к\.?)\s*(\d+[а-яa-z]?)\b", cleaned, re.I):
+    if m := re.search(
+        r"\b(?:корпус|корп\.?|к\.?)\s*(\d+[а-яa-z]?)(?!\s*(?::\d{2}\b|час\w*|дня\b|утра\b|вечера\b|ночи\b|мину\w*))\b",
+        cleaned,
+        re.I,
+    ):
         corpus = m[1].casefold()
         cleaned = (cleaned[: m.start()] + " " + cleaned[m.end():]).strip()
     if m := re.search(r"\b(?:строение|стр\.?|с\.?)\s*(\d+[а-яa-z]?)\b", cleaned, re.I):
