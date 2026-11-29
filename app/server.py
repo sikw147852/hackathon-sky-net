@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import uuid
 
-from fastapi import FastAPI, HTTPException, Response, WebSocket
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -123,19 +123,33 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     if _STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
+    @app.middleware("http")
+    async def static_no_cache_middleware(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
     @app.get("/")
     async def index():
         index_file = _STATIC_DIR / "index.html"
         if index_file.is_file():
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers={"Cache-Control": "no-store"})
         return {"service": "clodex-skynet-agent", "status": "ok"}
 
     @app.get("/classic")
     async def classic_index():
         classic_file = _STATIC_DIR / "classic.html"
         if classic_file.is_file():
-            return FileResponse(classic_file)
+            return FileResponse(classic_file, headers={"Cache-Control": "no-store"})
         raise HTTPException(status_code=404, detail="Classic UI not found")
+
+    @app.get("/prev")
+    async def prev_index():
+        prev_file = _STATIC_DIR / "prev.html"
+        if prev_file.is_file():
+            return FileResponse(prev_file, headers={"Cache-Control": "no-store"})
+        raise HTTPException(status_code=404, detail="Previous UI snapshot not found")
 
     @app.get("/health")
     async def health():

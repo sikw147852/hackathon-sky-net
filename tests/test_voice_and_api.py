@@ -63,12 +63,25 @@ def test_fastapi_endpoints_and_websocket_flow(tmp_path):
 
     root_page = client.get("/")
     assert root_page.status_code == 200
+    assert "no-store" in root_page.headers.get("Cache-Control", "")
     for marker in ("orbCanvas", "flagsList", "tariffBody", "managerTable", "/static/tokens.css", "/static/live-app.js"):
         assert marker in root_page.text
+    assert 'data-theme="light"' in root_page.text
+    assert "btnOpenAnalytics" in root_page.text
 
-    assert client.get("/classic").status_code == 200
+    classic_page = client.get("/classic")
+    assert classic_page.status_code == 200
+    assert "no-store" in classic_page.headers.get("Cache-Control", "")
+
+    prev_page = client.get("/prev")
+    assert prev_page.status_code == 200
+    assert "no-store" in prev_page.headers.get("Cache-Control", "")
+    assert "orbCanvas" in prev_page.text
+
     for asset in ("/static/tokens.css", "/static/snapshot-adapter.js", "/static/live-app.js"):
-        assert client.get(asset).status_code == 200
+        asset_resp = client.get(asset)
+        assert asset_resp.status_code == 200
+        assert "no-cache" in asset_resp.headers.get("Cache-Control", "")
     cat = client.get("/api/catalog")
     assert cat.status_code == 200
     assert len(cat.json()["tariffs"]) >= 7

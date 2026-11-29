@@ -1,6 +1,6 @@
-import { VoiceAudioEngine } from "/static/voice-audio.js";
-import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "/static/snapshot-adapter.js";
-import { createAnalyticsController } from "/static/analytics-view.js";
+import { VoiceAudioEngine } from "./voice-audio.js?v=20261129a";
+import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "./snapshot-adapter.js?v=20261129a";
+import { createAnalyticsController } from "./analytics-view.js?v=20261129a";
 
 const FILLER_LABELS = {
   check_address: "Проверяет базу адресов…",
@@ -32,8 +32,8 @@ const initialScenario =
     : "live";
 
 const state = {
-  theme: params.get("theme") === "light" ? "light" : "dark",
-  view: params.get("view") === "board" ? "board" : params.get("view") === "analytics" ? "analytics" : "single",
+  theme: "light",
+  view: params.get("view") === "analytics" ? "analytics" : "single",
   scenarioId: initialScenario,
   cleanMode: params.get("clean") === "1",
   actionDone: {},
@@ -44,6 +44,7 @@ const live = {
   sessionId: null,
   activeCallerId: "",
   connectionSeq: 0,
+  connecting: false,
   connected: false,
   voiceMode: "idle",
   elapsedSec: 0,
@@ -78,6 +79,7 @@ const el = {
   singleView: document.getElementById("singleView"),
   analyticsView: document.getElementById("analyticsView"),
   boardView: document.getElementById("boardView"),
+  voiceCard: document.getElementById("voiceCard") || document.querySelector('section[data-od-id="orb-and-transcript"]'),
   scenarioBar: document.getElementById("scenarioBar"),
   callHeadline: document.getElementById("callHeadline"),
   callMeta: document.getElementById("callMeta"),
@@ -98,11 +100,14 @@ const el = {
   liveCallerInput: document.getElementById("liveCallerInput"),
   btnLiveCall: document.getElementById("btnLiveCall"),
   btnLiveMute: document.getElementById("btnLiveMute"),
+  btnLiveHangup: document.getElementById("btnLiveHangup"),
+  btnLiveRecall: document.getElementById("btnLiveRecall"),
   btnLiveDrop: document.getElementById("btnLiveDrop"),
   btnAutoTz1: document.getElementById("btnAutoTz1"),
   btnAutoTz2: document.getElementById("btnAutoTz2"),
   liveTurnForm: document.getElementById("liveTurnForm"),
   liveTurnInput: document.getElementById("liveTurnInput"),
+  btnLiveSend: document.getElementById("btnLiveSend"),
 };
 
 const analyticsCtrl = createAnalyticsController({
@@ -112,6 +117,9 @@ const analyticsCtrl = createAnalyticsController({
 
 // ─── React Bits Sound Lab–Inspired Glass Silk-Wave Orb ───────────────────────
 const orbEngine = (() => {
+  if (!el.orbCanvas) {
+    return { setMode() {}, setActivity() {}, pulse() {}, setAudioLevel() {} };
+  }
   const ctx = el.orbCanvas.getContext("2d");
   const size = el.orbCanvas.width;
   const cx = size / 2;
@@ -130,60 +138,60 @@ const orbEngine = (() => {
   const PALETTES = {
     voice: {
       rim: "rgba(218, 232, 248, 0.42)",
-      rimLight: "rgba(56, 118, 184, 0.34)",
-      glow: "rgba(56, 189, 248, 0.14)",
+      rimLight: "rgba(2, 132, 199, 0.34)",
+      glow: "rgba(2, 132, 199, 0.14)",
       back: ["#38bdf8", "#818cf8"],
-      mid: ["#94a3b8", "#a78bfa"],
+      mid: ["#94a3b8", "#38bdf8"],
       front: ["#f8fafc", "#bae6fd"],
-      lightMid: ["#0284c7", "#6366f1"],
-      lightFront: ["#0369a1", "#4f46e5"],
+      lightMid: ["#0284c7", "#38bdf8"],
+      lightFront: ["#0369a1", "#0ea5e9"],
       speed: 0.026,
       amp: 1.0,
     },
     success: {
       rim: "rgba(186, 246, 234, 0.42)",
-      rimLight: "rgba(15, 118, 110, 0.34)",
-      glow: "rgba(45, 212, 191, 0.14)",
-      back: ["#2dd4bf", "#38bdf8"],
-      mid: ["#5eead4", "#818cf8"],
-      front: ["#f0fdfa", "#99f6e4"],
-      lightMid: ["#0f766e", "#0284c7"],
-      lightFront: ["#0d9488", "#0369a1"],
+      rimLight: "rgba(21, 128, 61, 0.34)",
+      glow: "rgba(16, 185, 129, 0.15)",
+      back: ["#16a34a", "#38bdf8"],
+      mid: ["#34d399", "#0284c7"],
+      front: ["#f0fdf4", "#86efac"],
+      lightMid: ["#15803d", "#0284c7"],
+      lightFront: ["#16a34a", "#10b981"],
       speed: 0.018,
       amp: 0.82,
     },
     calm_warn: {
-      rim: "rgba(216, 212, 244, 0.36)",
-      rimLight: "rgba(109, 40, 217, 0.28)",
-      glow: "rgba(167, 139, 250, 0.12)",
-      back: ["#818cf8", "#64748b"],
-      mid: ["#a78bfa", "#94a3b8"],
-      front: ["#ede9fe", "#cbd5e1"],
-      lightMid: ["#6d28d9", "#475569"],
-      lightFront: ["#5b21b6", "#334155"],
+      rim: "rgba(253, 230, 138, 0.42)",
+      rimLight: "rgba(180, 83, 9, 0.30)",
+      glow: "rgba(245, 158, 11, 0.14)",
+      back: ["#f59e0b", "#64748b"],
+      mid: ["#fbbf24", "#94a3b8"],
+      front: ["#fffbeb", "#fde68a"],
+      lightMid: ["#d97706", "#0284c7"],
+      lightFront: ["#b45309", "#f59e0b"],
       speed: 0.014,
       amp: 0.62,
     },
     danger: {
       rim: "rgba(253, 186, 200, 0.42)",
       rimLight: "rgba(190, 18, 60, 0.34)",
-      glow: "rgba(251, 113, 133, 0.16)",
-      back: ["#fb7185", "#a855f7"],
-      mid: ["#fda4af", "#818cf8"],
+      glow: "rgba(225, 29, 72, 0.16)",
+      back: ["#fb7185", "#f43f5e"],
+      mid: ["#fda4af", "#e11d48"],
       front: ["#fff1f2", "#fecdd3"],
-      lightMid: ["#be123c", "#7c3aed"],
-      lightFront: ["#e11d48", "#9333ea"],
+      lightMid: ["#be123c", "#e11d48"],
+      lightFront: ["#e11d48", "#fb7185"],
       speed: 0.032,
       amp: 1.15,
     },
     idle: {
       rim: "rgba(210, 218, 232, 0.32)",
       rimLight: "rgba(71, 85, 105, 0.24)",
-      glow: "rgba(148, 163, 184, 0.08)",
+      glow: "rgba(148, 163, 184, 0.09)",
       back: ["#64748b", "#94a3b8"],
       mid: ["#94a3b8", "#cbd5e1"],
       front: ["#f1f5f9", "#cbd5e1"],
-      lightMid: ["#64748b", "#94a3b8"],
+      lightMid: ["#0284c7", "#64748b"],
       lightFront: ["#334155", "#64748b"],
       speed: 0.011,
       amp: 0.42,
@@ -553,26 +561,27 @@ function getCurrentSnapshot() {
   return SCENARIOS.find((s) => s.id === state.scenarioId) || SCENARIOS[0];
 }
 
-function setTheme(theme) {
-  state.theme = theme;
-  el.html.setAttribute("data-theme", theme);
-  el.btnDark.setAttribute("aria-pressed", String(theme === "dark"));
-  el.btnLight.setAttribute("aria-pressed", String(theme === "light"));
+function setTheme() {
+  state.theme = "light";
+  el.html.setAttribute("data-theme", "light");
+  el.btnDark?.setAttribute("aria-pressed", "false");
+  el.btnLight?.setAttribute("aria-pressed", "true");
   orbEngine.setMode(getCurrentSnapshot().orbMode);
 }
 
 function setView(view) {
-  state.view = view;
-  const isSingle = view === "single";
-  const isAnalytics = view === "analytics";
-  const isBoard = view === "board";
-  el.singleView.classList.toggle("is-hidden", !isSingle);
-  if (el.analyticsView) el.analyticsView.classList.toggle("is-hidden", !isAnalytics);
-  el.boardView.classList.toggle("is-hidden", !isBoard);
-  el.tabSingle.setAttribute("aria-selected", String(isSingle));
-  if (el.tabAnalytics) el.tabAnalytics.setAttribute("aria-selected", String(isAnalytics));
-  el.tabBoard.setAttribute("aria-selected", String(isBoard));
-  if (isBoard && el.boardGrid.children.length === 0) {
+  const normalizedView = view === "analytics" ? "analytics" : view === "board" && el.boardView ? "board" : "single";
+  state.view = normalizedView;
+  const isSingle = normalizedView === "single";
+  const isAnalytics = normalizedView === "analytics";
+  const isBoard = normalizedView === "board";
+  el.singleView?.classList.toggle("is-hidden", !isSingle);
+  el.analyticsView?.classList.toggle("is-hidden", !isAnalytics);
+  el.boardView?.classList.toggle("is-hidden", !isBoard);
+  el.tabSingle?.setAttribute("aria-selected", String(isSingle));
+  el.tabAnalytics?.setAttribute("aria-selected", String(isAnalytics));
+  el.tabBoard?.setAttribute("aria-selected", String(isBoard));
+  if (isBoard && el.boardGrid && el.boardGrid.children.length === 0) {
     renderBoard();
   }
   if (isAnalytics) {
@@ -581,6 +590,7 @@ function setView(view) {
 }
 
 function renderScenarioBar() {
+  if (!el.scenarioBar) return;
   const liveLabel = live.connected ? "Живой звонок · на линии" : "Живой звонок";
   const liveBtn = `
     <button class="scenario-pill ${live.connected ? "is-connected" : ""}" data-scenario="live" aria-pressed="${state.scenarioId === "live"}">
@@ -601,8 +611,8 @@ function renderScenarioBar() {
 }
 
 function renderHeader(snap) {
-  el.callHeadline.textContent = snap.headline;
-  el.callMeta.textContent = snap.meta;
+  if (el.callHeadline) el.callHeadline.textContent = snap.headline;
+  if (el.callMeta) el.callMeta.textContent = snap.meta;
 }
 
 const renderedTranscriptState = {
@@ -611,6 +621,20 @@ const renderedTranscriptState = {
   isEmpty: false,
   lastInterim: "",
 };
+
+function buildWordAnimatedHtml(text) {
+  const tokens = String(text || "").split(/(\s+)/);
+  let wordIdx = 0;
+  return tokens
+    .map((tok) => {
+      if (!tok) return "";
+      if (/^\s+$/.test(tok)) return escapeHtml(tok);
+      const html = `<span class="msg-word" style="--wi:${wordIdx}">${escapeHtml(tok)}</span>`;
+      wordIdx += 1;
+      return html;
+    })
+    .join("");
+}
 
 function createTranscriptNode(m, { animate = false } = {}) {
   const div = document.createElement("div");
@@ -621,9 +645,13 @@ function createTranscriptNode(m, { animate = false } = {}) {
   }
   const whoLabel = m.who === "agent" ? "Марина · SkyNet" : "Клиент";
   div.className = `msg-row ${m.who}${m.isTense ? " is-tense" : ""}${m.isInterim ? " is-interim" : ""}${animate ? " is-entering" : ""}`;
+  const bubbleHtml =
+    m.who === "agent" && animate && !m.isInterim
+      ? buildWordAnimatedHtml(m.text)
+      : escapeHtml(m.text);
   div.innerHTML = `
     <div class="msg-meta"><span>${whoLabel}</span><span>${escapeHtml(m.time)}</span></div>
-    <div class="msg-bubble">${escapeHtml(m.text)}</div>
+    <div class="msg-bubble">${bubbleHtml}</div>
   `;
   return div;
 }
@@ -636,14 +664,21 @@ function renderOrbAndTranscript(snap) {
     orbEngine.setActivity(snap.orbMode === "idle" ? "idle" : "speaking");
   }
 
+  if (!el.transcriptFeed) return;
+
+  const feed = el.transcriptFeed;
+  const isFeedNearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 80;
+  const forceScroll = Boolean(live.forceNextScroll);
+  live.forceNextScroll = false;
+
   const allMsgs = snap.messages || [];
   if (allMsgs.length === 0) {
     const emptyText =
       state.scenarioId === "live"
-        ? "Нажмите «Позвонить Марине» или кликните по сфере — Марина ответит голосом и сразу начнёт консультацию."
+        ? "Нажмите на зелёную трубку или сферу, либо отправьте текст снизу — Марина сразу ответит."
         : "Ожидание входящего звонка";
-    if (!renderedTranscriptState.isEmpty || renderedTranscriptState.scenarioId !== snap.id || el.transcriptFeed.textContent !== emptyText) {
-      el.transcriptFeed.innerHTML = `<div class="empty-transcript">${escapeHtml(emptyText)}</div>`;
+    if (!renderedTranscriptState.isEmpty || renderedTranscriptState.scenarioId !== snap.id || feed.textContent !== emptyText) {
+      feed.innerHTML = `<div class="empty-transcript">${escapeHtml(emptyText)}</div>`;
     }
     renderedTranscriptState.scenarioId = snap.id;
     renderedTranscriptState.count = 0;
@@ -669,28 +704,28 @@ function renderOrbAndTranscript(snap) {
     for (const m of committed) {
       frag.appendChild(createTranscriptNode(m, { animate: animateFirst }));
     }
-    el.transcriptFeed.replaceChildren(frag);
+    feed.replaceChildren(frag);
     renderedTranscriptState.scenarioId = snap.id;
     renderedTranscriptState.count = committed.length;
     renderedTranscriptState.isEmpty = false;
     renderedTranscriptState.lastInterim = "";
     shouldScroll = true;
   } else if (committed.length > renderedTranscriptState.count) {
-    const oldInterim = el.transcriptFeed.querySelector(".msg-row.is-interim");
+    const oldInterim = feed.querySelector(".msg-row.is-interim");
     if (oldInterim) oldInterim.remove();
     for (let i = renderedTranscriptState.count; i < committed.length; i++) {
-      el.transcriptFeed.appendChild(createTranscriptNode(committed[i], { animate: true }));
+      feed.appendChild(createTranscriptNode(committed[i], { animate: true }));
     }
     renderedTranscriptState.count = committed.length;
     renderedTranscriptState.lastInterim = "";
     shouldScroll = true;
   }
 
-  let interimEl = el.transcriptFeed.querySelector(".msg-row.is-interim");
+  let interimEl = feed.querySelector(".msg-row.is-interim");
   if (interimMsg) {
     if (!interimEl) {
       interimEl = createTranscriptNode(interimMsg, { animate: true });
-      el.transcriptFeed.appendChild(interimEl);
+      feed.appendChild(interimEl);
     } else if (renderedTranscriptState.lastInterim !== interimMsg.text) {
       const bubble = interimEl.querySelector(".msg-bubble");
       if (bubble) bubble.textContent = interimMsg.text;
@@ -704,19 +739,40 @@ function renderOrbAndTranscript(snap) {
     renderedTranscriptState.lastInterim = "";
   }
 
-  if (shouldScroll) {
+  if (shouldScroll && (!isSameLiveFlow || isFeedNearBottom || forceScroll)) {
     requestAnimationFrame(() => {
-      el.transcriptFeed.scrollTop = el.transcriptFeed.scrollHeight;
+      feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
     });
   }
 }
 
+const FLAG_CHECK_SVG = `<svg class="flag-svg flag-svg-check" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path class="flag-check-path" d="M4 9.5L7.5 13L14 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const FLAG_CROSS_SVG = `<svg class="flag-svg flag-svg-cross" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path class="flag-cross-line flag-cross-a" d="M5 5L13 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="flag-cross-line flag-cross-b" d="M13 5L5 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+const FLAG_WARN_DOT = `<span class="flag-warn-dot" aria-hidden="true"></span>`;
+const FLAG_ACTIVE_DOT = `<span class="flag-active-dot" aria-hidden="true"></span>`;
+
+const prevFlagStates = [];
+let prevFlagScenarioId = null;
+let prevFocusedFlagIdx = -1;
+
+function getFlagGlyphMarkup(status, idx) {
+  if (status === "done") return FLAG_CHECK_SVG;
+  if (status === "warn") return FLAG_WARN_DOT;
+  if (status === "failed" || status === "stopped") return FLAG_CROSS_SVG;
+  if (status === "active") return FLAG_ACTIVE_DOT;
+  if (status === "escalated") return "!";
+  return String(idx + 1);
+}
+
 function renderFlags(snap) {
+  if (!el.flagsList) return;
+
   const doneCount = snap.flags.filter((f) => f.status === "done").length;
-  el.flagsCounter.textContent = `${doneCount} / ${snap.flags.length}`;
+  if (el.flagsCounter) {
+    el.flagsCounter.textContent = `${doneCount} / ${snap.flags.length}`;
+  }
 
-  const glyphMap = { done: "✓", active: "●", stopped: "×", escalated: "!" };
-
+  const isScenarioReset = prevFlagScenarioId !== snap.id || el.flagsList.children.length !== snap.flags.length;
   if (el.flagsList.children.length !== snap.flags.length) {
     el.flagsList.innerHTML = snap.flags
       .map(
@@ -733,22 +789,72 @@ function renderFlags(snap) {
       .join("");
   }
 
+  if (isScenarioReset) {
+    prevFlagStates.length = 0;
+    prevFocusedFlagIdx = -1;
+  }
+
   const rows = el.flagsList.children;
+  let focusPriorityIdx = -1;
+  let focusDoneIdx = -1;
+
   snap.flags.forEach((f, idx) => {
     const row = rows[idx];
     if (!row) return;
-    const nextClass = `flag-row ${f.status || "pending"}`;
-    if (row.className !== nextClass) row.className = nextClass;
-    const glyphEl = row.querySelector(".flag-glyph");
-    const noteEl = row.querySelector(".flag-note");
-    const nextGlyph = glyphMap[f.status] || String(idx + 1);
-    if (glyphEl && glyphEl.textContent !== nextGlyph) glyphEl.textContent = nextGlyph;
+
+    const status = f.status || "pending";
     const noteText = f.note || "";
-    if (noteEl) {
-      if (noteEl.textContent !== noteText) noteEl.textContent = noteText;
-      if (noteEl.title !== noteText) noteEl.title = noteText;
+    const prev = prevFlagStates[idx];
+    const statusChanged = !prev || prev.status !== status;
+    const noteChanged = !prev || prev.note !== noteText;
+
+    if (!statusChanged && !noteChanged) return;
+
+    if (statusChanged) {
+      const keepUpdating = !isScenarioReset;
+      row.className = `flag-row ${status}${keepUpdating ? " is-updating" : ""}`;
+      const glyphEl = row.querySelector(".flag-glyph");
+      if (glyphEl) {
+        glyphEl.innerHTML = getFlagGlyphMarkup(status, idx);
+      }
+      if (!isScenarioReset) {
+        if (status === "active" || status === "warn" || status === "failed" || status === "stopped") {
+          focusPriorityIdx = idx;
+        } else if (status === "done") {
+          focusDoneIdx = idx;
+        }
+      }
     }
+
+    if (noteChanged) {
+      const noteEl = row.querySelector(".flag-note");
+      if (noteEl) {
+        if (noteEl.textContent !== noteText) noteEl.textContent = noteText;
+        if (noteEl.title !== noteText) noteEl.title = noteText;
+      }
+    }
+
+    if (!isScenarioReset) {
+      row.classList.add("is-updating");
+      clearTimeout(row._flashTimer);
+      row._flashTimer = setTimeout(() => {
+        row.classList.remove("is-updating");
+      }, 650);
+    }
+
+    prevFlagStates[idx] = { status, note: noteText };
   });
+
+  prevFlagScenarioId = snap.id;
+
+  const nextFocusIdx = focusPriorityIdx !== -1 ? focusPriorityIdx : focusDoneIdx;
+  if (!isScenarioReset && nextFocusIdx !== -1 && nextFocusIdx !== prevFocusedFlagIdx) {
+    prevFocusedFlagIdx = nextFocusIdx;
+    const targetRow = rows[nextFocusIdx];
+    if (targetRow && (!el.singleView || !el.singleView.classList.contains("is-hidden"))) {
+      targetRow.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
 }
 
 const prevTariffWidths = new Map();
@@ -839,74 +945,92 @@ function renderTariffs(snap) {
 let lastManagerScenarioId = null;
 const prevManagerValues = new Map();
 
+const DOT_COLOR_MAP = {
+  "#c4b5fd": "var(--warn)",
+  "#5eead4": "var(--success)",
+  "#fda4af": "var(--danger)",
+  "#38bdf8": "var(--accent-bar)",
+  "#98a0b3": "var(--fg-muted)",
+};
+
 function renderManager(snap) {
   const m = snap.manager;
-  el.managerStatus.innerHTML = `
-    <span class="status-dot${m.isLive ? " is-live" : ""}" style="background:${escapeHtml(m.dot)};"></span>
-    <span>${escapeHtml(m.statusText)}</span>
-  `;
-
-  if (el.managerTable.rows.length !== m.rows.length) {
-    el.managerTable.innerHTML = m.rows
-      .map(
-        (r) => `
-          <tr class="kv-row">
-            <td class="kv-key">${escapeHtml(r.k)}</td>
-            <td class="kv-val"></td>
-          </tr>
-        `
-      )
-      .join("");
+  if (el.managerStatus) {
+    const dotColor = DOT_COLOR_MAP[String(m.dot || "").toLowerCase()] || m.dot;
+    el.managerStatus.innerHTML = `
+      <span class="status-dot${m.isLive ? " is-live" : ""}" style="background:${escapeHtml(dotColor)};"></span>
+      <span>${escapeHtml(m.statusText)}</span>
+    `;
   }
 
-  const sameLive = snap.id === "live" && lastManagerScenarioId === "live";
-  m.rows.forEach((r, idx) => {
-    const row = el.managerTable.rows[idx];
-    if (!row) return;
-    const keyEl = row.cells[0];
-    const valEl = row.cells[1];
-    if (keyEl && keyEl.textContent !== r.k) keyEl.textContent = r.k;
-
-    const prevVal = prevManagerValues.get(r.k);
-    const valChanged = sameLive && prevVal !== undefined && prevVal !== r.v && r.v !== "—";
-    if (valEl.textContent !== r.v) valEl.textContent = r.v;
-
-    const toneCls =
-      r.tone === "muted"
-        ? "is-muted"
-        : r.tone === "warn"
-        ? "is-warn"
-        : r.tone === "danger"
-        ? "is-danger"
-        : "";
-    valEl.className = `kv-val${toneCls ? ` ${toneCls}` : ""}`;
-    if (valChanged) {
-      valEl.classList.add("is-updated");
-      clearTimeout(valEl._flashTimer);
-      valEl._flashTimer = setTimeout(() => {
-        valEl.classList.remove("is-updated");
-      }, 750);
+  if (el.managerTable) {
+    if (el.managerTable.rows.length !== m.rows.length) {
+      el.managerTable.innerHTML = m.rows
+        .map(
+          (r) => `
+            <tr class="kv-row">
+              <td class="kv-key">${escapeHtml(r.k)}</td>
+              <td class="kv-val"></td>
+            </tr>
+          `
+        )
+        .join("");
     }
-    prevManagerValues.set(r.k, r.v);
-  });
-  lastManagerScenarioId = snap.id;
 
-  el.aiDiagnosisText.textContent = m.summary;
+    const sameLive = snap.id === "live" && lastManagerScenarioId === "live";
+    m.rows.forEach((r, idx) => {
+      const row = el.managerTable.rows[idx];
+      if (!row) return;
+      const keyEl = row.cells[0];
+      const valEl = row.cells[1];
+      if (keyEl && keyEl.textContent !== r.k) keyEl.textContent = r.k;
 
-  const isDone = Boolean(state.actionDone[state.scenarioId]);
-  if (m.cta.startLiveCall || m.cta.action === "start_call" || m.cta.action === "end_call" || m.cta.action === "resume_call") {
-    el.primaryActionBtn.className = "btn btn-primary";
-    el.primaryActionBtn.textContent = m.cta.label;
-  } else if (isDone) {
-    el.primaryActionBtn.className = "btn btn-success";
-    el.primaryActionBtn.textContent = m.cta.doneLabel || "Готово ✓";
-  } else {
-    el.primaryActionBtn.className = `btn ${m.cta.tone === "danger" ? "btn-danger" : "btn-primary"}`;
-    el.primaryActionBtn.textContent = m.cta.label;
+      const prevVal = prevManagerValues.get(r.k);
+      const valChanged = sameLive && prevVal !== undefined && prevVal !== r.v && r.v !== "—";
+      if (valEl.textContent !== r.v) valEl.textContent = r.v;
+
+      const toneCls =
+        r.tone === "muted"
+          ? "is-muted"
+          : r.tone === "warn"
+          ? "is-warn"
+          : r.tone === "danger"
+          ? "is-danger"
+          : "";
+      valEl.className = `kv-val${toneCls ? ` ${toneCls}` : ""}`;
+      if (valChanged) {
+        valEl.classList.add("is-updated");
+        clearTimeout(valEl._flashTimer);
+        valEl._flashTimer = setTimeout(() => {
+          valEl.classList.remove("is-updated");
+        }, 750);
+      }
+      prevManagerValues.set(r.k, r.v);
+    });
+    lastManagerScenarioId = snap.id;
+  }
+
+  if (el.aiDiagnosisText) {
+    el.aiDiagnosisText.textContent = m.summary;
+  }
+
+  if (el.primaryActionBtn) {
+    const isDone = Boolean(state.actionDone[state.scenarioId]);
+    if (m.cta.startLiveCall || m.cta.action === "start_call" || m.cta.action === "end_call" || m.cta.action === "resume_call") {
+      el.primaryActionBtn.className = "btn btn-primary";
+      el.primaryActionBtn.textContent = m.cta.label;
+    } else if (isDone) {
+      el.primaryActionBtn.className = "btn btn-success";
+      el.primaryActionBtn.textContent = m.cta.doneLabel || "Готово ✓";
+    } else {
+      el.primaryActionBtn.className = `btn ${m.cta.tone === "danger" ? "btn-danger" : "btn-primary"}`;
+      el.primaryActionBtn.textContent = m.cta.label;
+    }
   }
 }
 
 function renderBoard() {
+  if (!el.boardGrid) return;
   el.boardGrid.innerHTML = SCENARIOS.map((sc, idx) => {
     const doneCount = sc.flags.filter((f) => f.status === "done").length;
     const tariff = sc.tariffs.mode === "ranked" ? sc.tariffs.items[0].name : "—";
@@ -937,21 +1061,66 @@ function renderBoard() {
   }).join("");
 }
 
+const MIC_ON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+const MIC_OFF_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+
+function getVoiceCardMode() {
+  if (live.connected || live.connecting) return "active";
+  if (live.messages.length > 0 || live.dropped || state.scenarioId !== "live") return "ended";
+  return "idle";
+}
+
+function syncVoiceCardStateClass() {
+  if (!el.voiceCard) return;
+  const mode = getVoiceCardMode();
+  el.voiceCard.classList.toggle("is-idle", mode === "idle");
+  el.voiceCard.classList.toggle("is-active", mode === "active");
+  el.voiceCard.classList.toggle("is-ended", mode === "ended");
+}
+
+let lastMuteViewKey = "";
+
 function updateLiveDockControls() {
+  syncVoiceCardStateClass();
+
   const isLive = state.scenarioId === "live";
-  el.liveDock.classList.toggle("is-hidden", !isLive);
+  if (el.liveDock) el.liveDock.classList.toggle("is-hidden", !isLive);
   if (!isLive) return;
 
-  el.btnLiveCall.textContent = live.connected ? "Завершить" : "Позвонить Марине";
-  el.btnLiveCall.className = live.connected ? "btn btn-danger btn-sm" : "btn btn-primary btn-sm";
-  el.btnLiveMute.disabled = !live.connected || !audio.micAvailable;
-  el.btnLiveMute.textContent = !audio.micAvailable
-    ? "Микр. недоступен"
-    : audio.muted
-    ? "Микр. выкл"
-    : "Микр. вкл";
-  el.btnLiveDrop.disabled = !live.connected && !live.dropped;
-  el.btnLiveDrop.textContent = live.dropped ? "Перезвонить (30м)" : "Обрыв 30м";
+  if (el.btnLiveMute) {
+    const muteDisabled = !live.connected || !audio.micAvailable;
+    el.btnLiveMute.disabled = muteDisabled;
+
+    let muteKey = "on";
+    let muteLabel = "Выключить микрофон";
+    let muteSvg = MIC_ON_SVG;
+    let isMutedStyle = false;
+
+    if (live.connecting && !live.connected) {
+      muteKey = "connecting";
+      muteLabel = "Подключение…";
+    } else if (!audio.micAvailable) {
+      muteKey = "unavail";
+      muteLabel = "Микрофон недоступен";
+      muteSvg = MIC_OFF_SVG;
+    } else if (audio.muted) {
+      muteKey = "muted";
+      muteLabel = "Микрофон выкл.";
+      muteSvg = MIC_OFF_SVG;
+      isMutedStyle = true;
+    }
+
+    el.btnLiveMute.classList.toggle("is-muted", isMutedStyle);
+    if (lastMuteViewKey !== muteKey) {
+      lastMuteViewKey = muteKey;
+      el.btnLiveMute.innerHTML = `${muteSvg}<span>${muteLabel}</span>`;
+    }
+  }
+
+  if (el.btnLiveDrop) {
+    el.btnLiveDrop.disabled = !live.connected && !live.dropped;
+    el.btnLiveDrop.textContent = live.dropped ? "Перезвонить (30м)" : "Обрыв 30м";
+  }
 }
 
 function render() {
@@ -1043,6 +1212,7 @@ async function disconnectLiveCall({ markDropped = false } = {}) {
       old.close();
     } catch {}
   }
+  live.connecting = false;
   live.connected = false;
   live.voiceMode = "idle";
   orbEngine.setActivity("idle");
@@ -1077,15 +1247,18 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
       ? String(callerIdOverride).trim()
       : preserveTranscript && live.activeCallerId
       ? live.activeCallerId
-      : (el.liveCallerInput.value || "").trim();
+      : (el.liveCallerInput?.value || "").trim();
   resetLiveConversationState({ preserveMessages: preserveTranscript });
   live.activeCallerId = resolvedCallerId;
+  live.connecting = true;
   state.scenarioId = "live";
   setView("single");
   render();
 
   live.sessionId = Math.random().toString(16).slice(2, 12);
-  await audio.start();
+  try {
+    await audio.start();
+  } catch {}
   if (seq !== live.connectionSeq) return;
 
   const callerId = encodeURIComponent(resolvedCallerId);
@@ -1096,6 +1269,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
 
   socket.onopen = () => {
     if (seq !== live.connectionSeq) return;
+    live.connecting = false;
     live.connected = true;
     live.dropped = false;
     live.voiceMode = "listening";
@@ -1109,6 +1283,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
     const closedSessionId = live.sessionId;
     const hadMessages = live.messages.length > 0;
     live.ws = null;
+    live.connecting = false;
     live.connected = false;
     live.voiceMode = "idle";
     orbEngine.setActivity("idle");
@@ -1125,6 +1300,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
 
   socket.onerror = () => {
     if (seq !== live.connectionSeq) return;
+    live.connecting = false;
     live.messages.push({ who: "system", tone: "danger", text: "Ошибка WebSocket-соединения с сервером" });
     render();
   };
@@ -1271,6 +1447,7 @@ function sendLiveTextTurn(text) {
   }
   live.lastSentText = clean;
   live.lastSentAt = Date.now();
+  live.forceNextScroll = true;
   live.messages.push({ who: "client", time: nowMMSS(), text: clean });
   orbEngine.pulse(0.75);
   live.ws.send(JSON.stringify({ type: "text_turn", text: clean }));
@@ -1380,24 +1557,24 @@ async function loadHealth(retryCount = 0) {
 }
 
 // ─── Event Wiring ────────────────────────────────────────────────────────────
-el.tabSingle.addEventListener("click", () => setView("single"));
-if (el.tabAnalytics) el.tabAnalytics.addEventListener("click", () => setView("analytics"));
-el.tabBoard.addEventListener("click", () => setView("board"));
-el.btnReturnSingle.addEventListener("click", () => setView("single"));
-el.btnDark.addEventListener("click", () => setTheme("dark"));
-el.btnLight.addEventListener("click", () => setTheme("light"));
+el.tabSingle?.addEventListener("click", () => setView("single"));
+el.tabAnalytics?.addEventListener("click", () => setView("analytics"));
+el.tabBoard?.addEventListener("click", () => setView("board"));
+el.btnReturnSingle?.addEventListener("click", () => setView("single"));
+el.btnDark?.addEventListener("click", () => setTheme("light"));
+el.btnLight?.addEventListener("click", () => setTheme("light"));
 
-el.scenarioBar.addEventListener("click", (e) => {
+el.scenarioBar?.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-scenario]");
   if (!btn) return;
   state.scenarioId = btn.dataset.scenario;
   render();
 });
 
-el.orbCanvas.addEventListener("click", () => {
+el.orbCanvas?.addEventListener("click", () => {
   orbEngine.pulse(1.0);
   if (state.scenarioId === "live") {
-    if (!live.connected) {
+    if (!live.connected && !live.connecting) {
       connectLiveCall({ preserveTranscript: live.dropped });
     } else if (audio.isPlaying || live.voiceMode === "speaking") {
       sendBargeIn();
@@ -1405,41 +1582,79 @@ el.orbCanvas.addEventListener("click", () => {
   }
 });
 
-el.btnLiveCall.addEventListener("click", () => {
-  if (live.connected) {
+el.btnLiveCall?.addEventListener("click", () => {
+  if (live.connected || live.connecting) {
     disconnectLiveCall({ markDropped: false });
   } else {
     connectLiveCall({ preserveTranscript: live.dropped });
   }
 });
 
-el.btnLiveMute.addEventListener("click", () => {
+el.btnLiveHangup?.addEventListener("click", () => {
+  if (live.connected || live.connecting) {
+    disconnectLiveCall({ markDropped: false });
+  }
+});
+
+el.btnLiveRecall?.addEventListener("click", () => {
+  if (!live.connected && !live.connecting) {
+    connectLiveCall({ preserveTranscript: live.dropped });
+  }
+});
+
+el.btnLiveMute?.addEventListener("click", () => {
   audio.setMuted(!audio.muted);
   updateLiveDockControls();
 });
 
-el.btnLiveDrop.addEventListener("click", () => {
+el.btnLiveDrop?.addEventListener("click", () => {
   triggerSimulatedDrop();
 });
 
-el.btnAutoTz1.addEventListener("click", () => runLiveAutoScenario("1"));
-el.btnAutoTz2.addEventListener("click", () => runLiveAutoScenario("2"));
+el.btnAutoTz1?.addEventListener("click", () => runLiveAutoScenario("1"));
+el.btnAutoTz2?.addEventListener("click", () => runLiveAutoScenario("2"));
 
-el.liveTurnForm.addEventListener("submit", (e) => {
+let submittingTextTurn = false;
+
+el.liveTurnForm?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const text = el.liveTurnInput.value.trim();
+  if (submittingTextTurn) return;
+  const text = el.liveTurnInput?.value.trim() || "";
   if (!text) return;
-  if (!live.connected || !live.ws || live.ws.readyState !== WebSocket.OPEN) {
-    live.messages.push({ who: "system", tone: "warn", text: "Сначала нажмите «Позвонить Марине»" });
-    render();
+
+  if (live.connected && live.ws && live.ws.readyState === WebSocket.OPEN) {
+    if (sendLiveTextTurn(text) && el.liveTurnInput) {
+      el.liveTurnInput.value = "";
+    }
     return;
   }
-  if (sendLiveTextTurn(text)) {
-    el.liveTurnInput.value = "";
+
+  if (live.connecting) return;
+
+  submittingTextTurn = true;
+  if (el.liveTurnInput) el.liveTurnInput.disabled = true;
+  if (el.btnLiveSend) el.btnLiveSend.disabled = true;
+
+  try {
+    const readyPromise = waitForReady(8000);
+    await connectLiveCall({ preserveTranscript: live.dropped });
+    const readyKind = await readyPromise;
+    if (readyKind !== "timeout" && live.ws && live.ws.readyState === WebSocket.OPEN) {
+      if (sendLiveTextTurn(text) && el.liveTurnInput) {
+        el.liveTurnInput.value = "";
+      }
+    }
+  } finally {
+    submittingTextTurn = false;
+    if (el.liveTurnInput) {
+      el.liveTurnInput.disabled = false;
+      el.liveTurnInput.focus();
+    }
+    if (el.btnLiveSend) el.btnLiveSend.disabled = false;
   }
 });
 
-el.primaryActionBtn.addEventListener("click", () => {
+el.primaryActionBtn?.addEventListener("click", () => {
   const snap = getCurrentSnapshot();
   if (snap.manager.cta.startLiveCall || snap.manager.cta.action === "start_call") {
     state.scenarioId = "live";
@@ -1458,7 +1673,7 @@ el.primaryActionBtn.addEventListener("click", () => {
   render();
 });
 
-el.copySummaryBtn.addEventListener("click", async () => {
+el.copySummaryBtn?.addEventListener("click", async () => {
   const snap = getCurrentSnapshot();
   const lines = [
     ...snap.manager.rows.map((r) => `${r.k}: ${r.v}`),
@@ -1474,7 +1689,7 @@ el.copySummaryBtn.addEventListener("click", async () => {
   }, 1500);
 });
 
-el.boardGrid.addEventListener("click", (e) => {
+el.boardGrid?.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-open-scenario]");
   if (!btn) return;
   state.scenarioId = btn.dataset.openScenario;
@@ -1486,6 +1701,7 @@ const EYE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" st
 const EYE_OFF_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
 
 function setCleanMode(enabled) {
+  if (!el.cleanModeBtn) return;
   state.cleanMode = Boolean(enabled);
   document.body.classList.toggle("is-clean-mode", state.cleanMode);
   el.cleanModeBtn.setAttribute("aria-pressed", String(state.cleanMode));
@@ -1501,36 +1717,39 @@ function setCleanMode(enabled) {
   }
 }
 
-el.cleanModeBtn.addEventListener("click", () => setCleanMode(!state.cleanMode));
+el.cleanModeBtn?.addEventListener("click", () => setCleanMode(!state.cleanMode));
 
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-  if (e.key === "h" || e.key === "H" || e.key === "р" || e.key === "Р") {
+  if (el.cleanModeBtn && (e.key === "h" || e.key === "H" || e.key === "р" || e.key === "Р")) {
     setCleanMode(!state.cleanMode);
     return;
   }
-  if (e.key === "0") {
-    state.scenarioId = "live";
-    setView("single");
-    render();
-    return;
-  }
-  const idx = Number(e.key) - 1;
-  if (idx >= 0 && idx < SCENARIOS.length) {
-    state.scenarioId = SCENARIOS[idx].id;
-    setView("single");
-    render();
+  if (el.scenarioBar) {
+    if (e.key === "0") {
+      state.scenarioId = "live";
+      setView("single");
+      render();
+      return;
+    }
+    const idx = Number(e.key) - 1;
+    if (idx >= 0 && idx < SCENARIOS.length) {
+      state.scenarioId = SCENARIOS[idx].id;
+      setView("single");
+      render();
+    }
   }
 });
 
 if (el.liveCallerInput) {
   el.liveCallerInput.value = "";
 }
+document.documentElement.setAttribute("data-theme", "light");
 analyticsCtrl.init();
-setTheme(state.theme);
+setTheme("light");
 setView(state.view);
-setCleanMode(state.cleanMode);
-renderBoard();
+if (el.cleanModeBtn) setCleanMode(state.cleanMode);
+if (el.boardGrid) renderBoard();
 render();
 loadHealth();
 analyticsCtrl.refreshPulse();
