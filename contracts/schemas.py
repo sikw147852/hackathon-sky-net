@@ -377,6 +377,7 @@ class WsServerEvent(BaseModel):
         "state_update",
         "ticket_created",
         "audit_report",
+        "call_outcome",
         "error",
     ]
     payload: dict[str, Any] = Field(default_factory=dict)

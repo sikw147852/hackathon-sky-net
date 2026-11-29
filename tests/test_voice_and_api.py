@@ -9,8 +9,19 @@ from fastapi.testclient import TestClient
 
 from app.config import AppSettings
 from app.server import create_app
+from contracts.schemas import (
+    AddressInfo,
+    AgreementStatus,
+    BuildingStatus,
+    ConsultState,
+    CoverageRecord,
+    IntentType,
+    OrderFormFields,
+    TicketRecord,
+    TicketType,
+)
 from voice_core.audio_dsp import AudioPhraseCache, BrowserOutboundDSP
-from voice_core.call_recorder import CallSessionRecorder, compute_pcm16_metrics
+from voice_core.call_recorder import CallSessionRecorder, build_call_outcome, compute_pcm16_metrics
 from voice_core.normalizer import normalize_for_tts
 from voice_core.tts_elevenlabs import ElevenLabsTTS
 from voice_core.turn_bargein import BargeInController, compute_turn_wait_s
@@ -397,3 +408,250 @@ def test_ws_bridge_wires_echo_duck_offer_delivery_and_previous_text(monkeypatch,
             await asyncio.wait_for(task, timeout=2.0)
 
     asyncio.run(_run())
+
+
+def _make_test_ticket(
+    ticket_type: TicketType,
+    *,
+    agreement_status: AgreementStatus = AgreementStatus.CONDITIONS_AGREED,
+) -> TicketRecord:
+    return TicketRecord(
+        ticket_id="SKY-9001",
+        ticket_type=ticket_type,
+        agreement_status=agreement_status,
+        session_id="outcome-s1",
+        caller_id="+79990001122",
+        created_at="2026-11-29T00:00:00+00:00",
+        address=AddressInfo(street="Садовая", house="129", verified=True, status=BuildingStatus.READY),
+        needs_summary="Интернет 400 Мбит/с",
+        order_fields=OrderFormFields(),
+    )
+
+
+def test_build_call_outcome_all_seven_outcomes_and_flags():
+    # 1. AGREED via ORDER ticket and via conditions_confirmed (even over UNKNOWN coverage)
+    agreed_ticket = build_call_outcome(
+        ConsultState(session_id="s1"),
+        _make_test_ticket(TicketType.ORDER),
+        call_ended=True,
+        had_turns=True,
+    )
+    assert agreed_ticket["code"] == "AGREED"
+    assert agreed_ticket["label"] == "Договорились"
+    assert agreed_ticket["tone"] == "success"
+    assert agreed_ticket["icon"] == "check"
+    assert agreed_ticket["flags"] == {
+        "agreed": True,
+        "needs_check": False,
+        "transferred": False,
+        "paused": False,
+        "not_agreed": False,
+        "has_ticket": True,
+    }
+
+    agreed_state_only = build_call_outcome(
+        ConsultState(
+            session_id="s1",
+            conditions_confirmed=True,
+            coverage=CoverageRecord(status=BuildingStatus.UNKNOWN),
+        ),
+        None,
+    )
+    assert agreed_state_only["code"] == "AGREED"
+    assert agreed_state_only["flags"]["agreed"] is True
+    assert agreed_state_only["flags"]["needs_check"] is False
+    assert agreed_state_only["flags"]["has_ticket"] is False
+
+    # 2. NEEDS_CHECK via ADDRESS_CHECK/PLANNED_LEAD ticket or coverage UNKNOWN/PLANNED
+    for ttype in (TicketType.ADDRESS_CHECK, TicketType.PLANNED_LEAD):
+        res = build_call_outcome(
+            ConsultState(session_id="s1"),
+            _make_test_ticket(ttype, agreement_status=AgreementStatus.TECH_CHECK_REQUIRED),
+            call_ended=True,
+            had_turns=True,
+        )
+        assert res["code"] == "NEEDS_CHECK"
+        assert res["label"] == "Передали на проверку"
+        assert res["tone"] == "warn"
+        assert res["icon"] == "clock"
+        assert res["flags"] == {
+            "agreed": False,
+            "needs_check": True,
+            "transferred": False,
+            "paused": False,
+            "not_agreed": False,
+            "has_ticket": True,
+        }
+
+    for cov_status in (BuildingStatus.UNKNOWN, BuildingStatus.PLANNED):
+        res = build_call_outcome(
+            ConsultState(session_id="s1", coverage=CoverageRecord(status=cov_status)),
+            None,
+        )
+        assert res["code"] == "NEEDS_CHECK"
+        assert res["flags"]["needs_check"] is True
+        assert res["flags"]["has_ticket"] is False
+
+    # 3. TRANSFERRED via ticket, intent, or B2B_ONLY coverage
+    for ttype in (TicketType.TECH_SUPPORT, TicketType.BILLING, TicketType.B2B):
+        res = build_call_outcome(
+            ConsultState(session_id="s1"),
+            _make_test_ticket(ttype, agreement_status=AgreementStatus.ROUTED_TO_DEPARTMENT),
+            call_ended=True,
+            had_turns=True,
+        )
+        assert res["code"] == "TRANSFERRED"
+        assert res["label"] == "Передали в обработку"
+        assert res["tone"] == "warn"
+        assert res["icon"] == "forward"
+        assert res["flags"]["transferred"] is True
+        assert res["flags"]["has_ticket"] is True
+
+    for intent in (IntentType.TECH_SUPPORT, IntentType.BILLING, IntentType.B2B):
+        res = build_call_outcome(ConsultState(session_id="s1", intent=intent), None)
+        assert res["code"] == "TRANSFERRED"
+        assert res["flags"]["transferred"] is True
+
+    b2b_cov = build_call_outcome(
+        ConsultState(session_id="s1", coverage=CoverageRecord(status=BuildingStatus.B2B_ONLY)),
+        None,
+    )
+    assert b2b_cov["code"] == "TRANSFERRED"
+    assert b2b_cov["flags"]["transferred"] is True
+
+    # 4. PAUSED when dropped
+    paused = build_call_outcome(ConsultState(session_id="s1"), None, call_ended=True, dropped=True, had_turns=True)
+    assert paused["code"] == "PAUSED"
+    assert paused["label"] == "Пауза · ждёт перезвона"
+    assert paused["tone"] == "warn"
+    assert paused["icon"] == "pause"
+    assert paused["flags"] == {
+        "agreed": False,
+        "needs_check": False,
+        "transferred": False,
+        "paused": True,
+        "not_agreed": False,
+        "has_ticket": False,
+    }
+
+    # 5. NOT_AGREED when call_ended and had_turns
+    not_agreed = build_call_outcome(
+        ConsultState(session_id="s1"),
+        None,
+        call_ended=True,
+        dropped=False,
+        had_turns=True,
+    )
+    assert not_agreed["code"] == "NOT_AGREED"
+    assert not_agreed["label"] == "Не договорились"
+    assert not_agreed["tone"] == "danger"
+    assert not_agreed["icon"] == "cross"
+    assert not_agreed["flags"]["not_agreed"] is True
+
+    # 6. IN_PROGRESS when call is active
+    in_progress = build_call_outcome(ConsultState(session_id="s1"), None, call_ended=False, had_turns=True)
+    assert in_progress["code"] == "IN_PROGRESS"
+    assert in_progress["label"] == "Идёт разговор"
+    assert in_progress["tone"] == "accent"
+    assert in_progress["icon"] == "live"
+    assert all(not v for v in in_progress["flags"].values())
+
+    # 7. IDLE when no turns and no active state
+    idle = build_call_outcome(None, None, call_ended=False, dropped=False, had_turns=False)
+    assert idle["code"] == "IDLE"
+    assert idle["label"] == "Ожидает звонка"
+    assert idle["tone"] == "muted"
+    assert idle["icon"] == "idle"
+    assert all(not v for v in idle["flags"].values())
+
+
+def test_call_recorder_finalize_includes_call_outcome(tmp_path):
+    rec_not_agreed = CallSessionRecorder(session_id="rec-na", base_dir=tmp_path / "logs1")
+    rec_not_agreed.log_event("user_turn", {"text": "Сколько стоит интернет?", "source": "text"})
+    analysis_na = rec_not_agreed.finalize(consult_state=ConsultState(session_id="rec-na"))
+    assert "verdict_ru" in analysis_na
+    assert analysis_na["call_outcome"]["code"] == "NOT_AGREED"
+    assert analysis_na["call_outcome"]["flags"]["not_agreed"] is True
+
+    rec_paused = CallSessionRecorder(session_id="rec-drop", base_dir=tmp_path / "logs2")
+    rec_paused.log_event("user_turn", {"text": "Алло", "source": "text"})
+    rec_paused.log_event("simulate_drop", {"session_id": "rec-drop"})
+    analysis_paused = rec_paused.finalize(consult_state=ConsultState(session_id="rec-drop"))
+    assert analysis_paused["call_outcome"]["code"] == "PAUSED"
+    assert analysis_paused["call_outcome"]["flags"]["paused"] is True
+
+    rec_agreed = CallSessionRecorder(session_id="rec-ok", base_dir=tmp_path / "logs3")
+    rec_agreed.log_event("user_turn", {"text": "Оформляйте", "source": "text"})
+    rec_agreed.log_event("simulate_drop", {"session_id": "rec-ok"})
+    rec_agreed.log_event("end_call", {"session_id": "rec-ok"})
+    ticket = _make_test_ticket(TicketType.ORDER)
+    analysis_agreed = rec_agreed.finalize(
+        consult_state=ConsultState(session_id="rec-ok", conditions_confirmed=True, ticket_id=ticket.ticket_id),
+        ticket=ticket,
+    )
+    assert analysis_agreed["call_outcome"]["code"] == "AGREED"
+    assert analysis_agreed["call_outcome"]["flags"]["agreed"] is True
+    assert analysis_agreed["call_outcome"]["flags"]["has_ticket"] is True
+
+
+def test_websocket_end_call_emits_call_outcome_not_agreed_and_agreed(tmp_path):
+    app = create_app(AppSettings(db_path=tmp_path / "ws_outcome.sqlite3", elevenlabs_api_key="", llm_api_key=""))
+    client = TestClient(app)
+
+    def _recv_until_outcome(ws) -> list[dict]:
+        collected: list[dict] = []
+        while True:
+            ev = ws.receive_json()
+            collected.append(ev)
+            if ev.get("type") == "call_outcome":
+                return collected
+
+    # Case 1: User starts dialogue, does not agree, sends explicit end_call -> NOT_AGREED
+    with client.websocket_connect("/ws/voice/ws-end-not-agreed") as ws:
+        start_events = _recv_until_outcome(ws)
+        assert start_events[-1]["type"] == "call_outcome"
+        assert start_events[-1]["payload"]["code"] == "IN_PROGRESS"
+
+        ws.send_json({"type": "text_turn", "text": "Хочу интернет на Садовую 129, работаем вдвоём из дома на созвонах."})
+        turn_events = _recv_until_outcome(ws)
+        assert turn_events[-1]["payload"]["code"] == "IN_PROGRESS"
+
+        ws.send_json({"type": "end_call"})
+        end_events = _recv_until_outcome(ws)
+        final_outcome = end_events[-1]["payload"]
+        assert final_outcome["code"] == "NOT_AGREED"
+        assert final_outcome["flags"]["not_agreed"] is True
+        assert final_outcome["flags"]["paused"] is False
+
+    # Case 2: User confirms conditions & creates order ticket, sends explicit end_call -> AGREED
+    with client.websocket_connect("/ws/voice/ws-end-agreed") as ws:
+        _recv_until_outcome(ws)
+
+        ws.send_json({"type": "text_turn", "text": "Хочу интернет на Садовую 129, работаем вдвоём из дома на созвонах."})
+        _recv_until_outcome(ws)
+
+        ws.send_json({"type": "text_turn", "text": "Да, всё верно, оформляйте заявку!"})
+        confirm_events = _recv_until_outcome(ws)
+        assert confirm_events[-1]["payload"]["code"] == "AGREED"
+        assert confirm_events[-1]["payload"]["flags"]["agreed"] is True
+
+        ws.send_json({"type": "text_turn", "text": "Меня зовут Анна Иванова, телефон +79991112233."})
+        ticket_events = _recv_until_outcome(ws)
+        assert any(ev.get("type") == "ticket_created" for ev in ticket_events)
+        assert ticket_events[-1]["payload"]["code"] == "AGREED"
+        assert ticket_events[-1]["payload"]["flags"]["agreed"] is True
+        assert ticket_events[-1]["payload"]["flags"]["has_ticket"] is True
+
+        ws.send_json({"type": "end_call"})
+        end_events = _recv_until_outcome(ws)
+        final_outcome = end_events[-1]["payload"]
+        assert final_outcome["code"] == "AGREED"
+        assert final_outcome["flags"]["agreed"] is True
+        assert final_outcome["flags"]["has_ticket"] is True
+
+    calls_resp = client.get("/api/calls?limit=5")
+    assert calls_resp.status_code == 200
+    items = calls_resp.json()["items"]
+    by_session = {item["session_id"]: item for item in items}
+    assert by_session["ws-end-not-agreed"]["call_outcome"]["code"] == "NOT_AGREED"
+    assert by_session["ws-end-agreed"]["call_outcome"]["code"] == "AGREED"
