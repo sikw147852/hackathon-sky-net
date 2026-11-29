@@ -1,6 +1,6 @@
-import { VoiceAudioEngine } from "./voice-audio.js?v=20261129b";
-import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "./snapshot-adapter.js?v=20261129b";
-import { createAnalyticsController } from "./analytics-view.js?v=20261129b";
+import { VoiceAudioEngine } from "./voice-audio.js?v=20261129c";
+import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "./snapshot-adapter.js?v=20261129c";
+import { createAnalyticsController } from "./analytics-view.js?v=20261129c";
 
 const FILLER_LABELS = {
   check_address: "Проверяет базу адресов…",

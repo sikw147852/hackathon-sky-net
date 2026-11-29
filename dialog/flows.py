@@ -820,7 +820,7 @@ _OBJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("hesitation_defer", re.compile(r"\b(?:подумаю|посоветуюсь|перезвоню\s+позже|пока\s+не\s+готов\w*|не\s+сейчас|посмотрю\s+условия|сравню|сравнить\s+с|отмените\s+бронь|пока\s+не\s+оформля\w*)\b", re.I)),
     ("short_stay", re.compile(r"\b(?:съ[её]мн\w*|снимаю|снимаем|арендую|временн\w*|на\s+(?:полгода|\d{1,2}\s*месяц\w*|пару\s+месяц\w*))\b", re.I)),
     ("remote_router_setup", re.compile(r"\b(?:куплю\s+(?:роутер\s+)?позже|удаленн\w*\s+настройк\w*|потом\s+настро\w*\s+роутер\w*|настроить\s+удаленн\w*)\b", re.I)),
-    ("router_rent_or_buy", re.compile(r"\b(?:аренд\w*\s+роутер\w*|роутер\w*\s+в\s+аренд\w*|рассрочк\w*\s+на\s+роутер\w*|обязательно\s+(?:ли\s+)?(?:брать|покупать)\s+роутер\w*|сколько\s+стоит\s+роутер\w*|настро\w*\s+роутер\w*)\b", re.I)),
+    ("router_rent_or_buy", re.compile(r"\b(?:аренд\w*\s+роутер\w*|роутер\w*\s+в\s+аренд\w*|рассрочк\w*\s+на\s+роутер\w*|обязательно\s+(?:ли\s+)?(?:брать|покупать)\s+роутер\w*|сколько\s+стоит\s+роутер\w*|роутер\w*[^.?!]{0,25}входит\s+в\s+стоимость|входит\s+ли\s+роутер|роутер\s+бесплатн\w*|настро\w*\s+роутер\w*)\b", re.I)),
     (
         "old_router",
         re.compile(
@@ -1272,8 +1272,9 @@ def format_missing_order_prompt(
     catalog: SkyNetCatalog | None = None,
     *,
     include_payment_summary: bool = False,
+    ask_router: bool = False,
 ) -> str:
-    """Ask concisely only for missing /order/ fields, optionally stating exact totals first."""
+    """Ask concisely only for missing /order/ fields, optionally stating exact totals and router choice first."""
     missing = missing_order_fields_ru(state)
     if state.address.status != BuildingStatus.READY:
         if not missing:
@@ -1289,10 +1290,15 @@ def format_missing_order_prompt(
             prefix = f"{payment['spoken_total_summary']} "
 
     if not missing:
+        if ask_router:
+            return f"{prefix}Скажите, роутер свой или добавить наш за 3500 рублей, и подтвердите оформление.".strip()
         return f"{prefix}Все данные готовы. Подтвердите оформление заявки.".strip()
-    if len(missing) == 4 and not prefix:
+    if len(missing) == 4 and not prefix and not ask_router:
         return STATIC_QUESTIONS["ask_all_order_fields"]
     fields_str = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " и " + missing[-1]
+    if ask_router:
+        lead = prefix or "Договорились. "
+        return f"{lead}Скажите, роутер свой или добавить наш за 3500 рублей, и назовите {fields_str}.".strip()
     lead = prefix or "Договорились, "
     if prefix:
         return f"{prefix}Назовите {fields_str}.".strip()

@@ -574,8 +574,15 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         turn.has_own_router = True
         turn.router_gigabit = False
     elif re.search(
-        r"\b(?:роутер\s+нужен|нужен\s+(?:ваш\s+)?роутер|ваш\s+роутер|нет\s+роутера|возьм[её]м\s+(?:ваш\s+)?роутер|добавьте\s+роутер)\b",
+        r"\b(?:роутер\s+нужен|нужен\s+(?:ваш\s+)?роутер|ваш\s+роутер|"
+        r"(?:нет|нету)\s+(?:своего\s+)?роутера|роутера\s+(?:нет|нету)|"
+        r"у\s+(?:меня|нас)\s+(?:просто\s+)?(?:нет|нету)\s+(?:своего\s+)?роутера|"
+        r"возьм[её]м\s+(?:ваш\s+)?роутер|добавьте\s+(?:ваш\s+)?роутер)\b",
         low,
+    ) or (
+        "роутер" in low
+        and re.search(r"\b(?:у\s+(?:меня|нас)\s+(?:просто\s+|его\s+)?(?:нет|нету)|его\s+(?:нет|нету))\b", low)
+        and not re.search(r"\b(?:роутер\s+не\s+нужен|свой\s+роутер|роутер\s+есть)\b", low)
     ) or (
         state.recommendations is not None
         and re.fullmatch(r"(?:(?:да|ага|угу|нет)[,\s]+)*(?:нужен\s+)?ваш(?:\s+роутер)?[.!]*", low)
@@ -693,7 +700,7 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
                 if m_lead.group(1).casefold() not in _NON_NAME_WORDS:
                     turn.first_name = m_lead.group(1)
 
-    # Installer comment extraction
+    # Installer comment extraction (only explicit caller requests for the installer)
     comment_parts: list[str] = []
     if m := re.search(r"(позвон\w*\s+за\s+[\w\d\s]{2,20}|предупред\w*\s+за\s+[\w\d\s]{2,20})", low):
         comment_parts.append(m.group(1).strip())
@@ -701,8 +708,16 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         comment_parts.append("домофон не работает")
     if re.search(r"\bаккуратн\w*\s+пролож\w*\b|\bкосметическ\w*\b", low):
         comment_parts.append("аккуратная прокладка кабеля")
-    if re.search(r"\bреб[её]нок\s+спит\b|\bтихо\s+постуч\w*\b", low):
-        comment_parts.append("не звонить в звонок, спит ребёнок")
+    if re.search(r"\bреб[её]нок\s+спит\b|\bспит\s+реб[её]нок\b|\bтихо\s+постуч\w*\b", low):
+        comment_parts.append("не звонить в дверь, спит ребёнок")
+    elif re.search(r"\b(?:в\s+дверь\s+не\s+звон\w*|не\s+звон\w*\s+в\s+(?:дверь|звонок)|без\s+звонка\s+в\s+дверь)\b", low):
+        comment_parts.append("не звонить в дверь")
+    elif re.search(r"\b(?:в\s+домофон\s+не\s+звон\w*|не\s+звон\w*\s+в\s+домофон)\b", low):
+        comment_parts.append("не звонить в домофон")
+    if m := re.search(r"\bкод\s+(?:от\s+)?(?:домофона|подъезда)\s*[:\-]?\s*([#*\dA-Za-zА-Яа-я]{2,12})\b", low):
+        comment_parts.append(f"код домофона {m.group(1).strip()}")
+    if re.search(r"\bсобак\w*\b", low) and re.search(r"\b(?:лает|зл\w*|предупред\w*|боит\w*|закрыть|придержат\w*)\b", low):
+        comment_parts.append("в квартире собака")
     if m := re.search(r"\bкомментарий(?:\s+для\s+монтажника)?\s*[:\-]\s*(.+)$", raw, re.I):
         comment_parts.append(m.group(1).strip())
     if comment_parts:

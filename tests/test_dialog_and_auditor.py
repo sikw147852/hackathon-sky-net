@@ -1433,3 +1433,125 @@ def test_regression_tariff_details_and_kb_qa_never_uses_fast_path(tmp_path):
             storage.close()
 
     asyncio.run(_run())
+
+
+def test_regression_call_06a4f19f16_multi_option_router_in_confirm_and_clean_comment(tmp_path):
+    from contracts.schemas import ConsultState
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+
+    class FakeConfirmRouterExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+            self.seen_contexts: list[dict] = []
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            return heuristic_extract(user_text, state)
+
+        async def generate_reply(self, *, user_text, state, recent_turns, grounded_context, draft_reply, avoid_opener="", last_assistant_reply=""):
+            self.seen_contexts.append(grounded_context)
+            low = user_text.casefold()
+            if "роутер входит" in low:
+                return (
+                    "Роутер в цену тарифа не входит, наш гигабитный стоит 3500 рублей с бесплатной настройкой, добавила к заявке. "
+                    "Итого к оплате 5800 рублей: 2300 за тариф и 3500 за роутер. Назовите имя, фамилию, этаж, квартиру, телефон и время мастера."
+                )
+            if "нету роутера" in low:
+                return (
+                    "Записала наш гигабитный роутер за 3500 рублей, итого к оплате 5800 рублей при подключении. "
+                    "Назовите имя, фамилию, этаж, квартиру, телефон и удобное время мастера."
+                )
+            return draft_reply
+
+    async def _run() -> None:
+        # 1) Heuristic extraction catches colloquial "нету" and only genuine caller installer notes
+        state0 = ConsultState(session_id="h-ext")
+        ext_no_router = heuristic_extract("А-а, роутер входит в стоимость? у меня просто нету.", state0)
+        assert ext_no_router.has_own_router is False
+        ext_no_router2 = heuristic_extract("У меня нету роутера.", state0)
+        assert ext_no_router2.has_own_router is False
+        ext_baby = heuristic_extract("Только не звоните в дверь, у меня спит ребёнок.", state0)
+        assert "спит ребёнок" in ext_baby.comment_for_installer
+        assert "не звонить в дверь" in ext_baby.comment_for_installer
+
+        # 2) Multi-option prompt asks "Какой вариант подойдёт?" and confirmation clarifies unanswered router
+        storage = SkyNetStorage(tmp_path / "call_06a4.sqlite3")
+        ext = FakeConfirmRouterExtractor()
+        engine = MarinaDialogEngine(storage=storage, extractor=ext)
+        try:
+            await engine.start_session("s-06a4", caller_id="c-06a4")
+            await engine.process_turn(
+                "s-06a4",
+                "Комендантский проспект, 32, корпус 1. Нас двое с женой, работаем из дома, созвоны.",
+                deliver_immediately=True,
+            )
+            r_abon = await engine.process_turn("s-06a4", "А сколько после акции по абонементам?", deliver_immediately=True)
+            assert "какой вариант подойдёт?" in r_abon.reply_text.casefold(), r_abon.reply_text
+            assert "подойдёт такой вариант?" not in r_abon.reply_text.casefold(), r_abon.reply_text
+
+            r_conf = await engine.process_turn("s-06a4", "А-а, да, давайте.", deliver_immediately=True)
+            assert r_conf.ticket is None
+            assert r_conf.state.conditions_confirmed is True
+            assert "роутер" in r_conf.reply_text.casefold()
+            assert "3500" in r_conf.reply_text
+            assert "телефон" in r_conf.reply_text.casefold()
+            assert ext.seen_contexts[-1].get("ask_router_before_contacts") is True
+
+            # 3) Router question + "нету" inside CONFIRM_AND_SLOT updates state & equipment & total without missing_contacts fallback
+            r_nq = await engine.process_turn(
+                "s-06a4",
+                "А-а, роутер входит в стоимость? у меня просто нету.",
+                deliver_immediately=True,
+            )
+            ctx = engine.get_context("s-06a4")
+            assert ctx is not None
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r_nq.state.needs.has_own_router is False
+            assert r_nq.state.order_fields.selected_device_ids == ["cudy_wr3000"]
+            assert r_nq.state.order_fields.total_due_on_connect_rub == 5800
+            assert "5800" in r_nq.reply_text
+
+            r_nq2 = await engine.process_turn(
+                "s-06a4",
+                "У меня нету роутера.",
+                deliver_immediately=True,
+            )
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r_nq2.state.needs.has_own_router is False
+            assert r_nq2.state.order_fields.selected_device_ids == ["cudy_wr3000"]
+            assert r_nq2.state.order_fields.total_due_on_connect_rub == 5800
+
+            # 4) Explicit special note goes into comment_for_installer without technical boilerplate
+            r_done = await engine.process_turn(
+                "s-06a4",
+                "Анна Иванова, этаж 4, квартира 13, +79991112233, завтра днём. Только не звоните в дверь, у меня спит ребёнок.",
+                deliver_immediately=True,
+            )
+            assert r_done.ticket is not None
+            assert r_done.ticket.order_fields.total_due_on_connect_rub == 5800
+            assert r_done.ticket.order_fields.comment_for_installer == "не звонить в дверь, спит ребёнок"
+            assert "проверить 8-жильный" not in r_done.ticket.order_fields.comment_for_installer.casefold()
+            assert "привезти оборудование" not in r_done.ticket.order_fields.comment_for_installer.casefold()
+            assert r_done.audit is not None and r_done.audit.score == 100
+
+            # 5) Clean call without special installer instructions leaves comment_for_installer empty
+            await engine.start_session("s-clean-cmt", caller_id="c-clean-cmt")
+            await engine.process_turn("s-clean-cmt", "Комендантский проспект, 32, корпус 1.", deliver_immediately=True)
+            await engine.process_turn(
+                "s-clean-cmt",
+                "Вдвоём, созвоны, роутер свой.",
+                deliver_immediately=True,
+            )
+            await engine.process_turn("s-clean-cmt", "Да, подходит, оформляйте.", deliver_immediately=True)
+            r_clean_ticket = await engine.process_turn(
+                "s-clean-cmt",
+                "Иван Петров, этаж 2, кв 5, +79992223344, завтра утром.",
+                deliver_immediately=True,
+            )
+            assert r_clean_ticket.ticket is not None
+            assert r_clean_ticket.ticket.order_fields.comment_for_installer == ""
+        finally:
+            storage.close()
+
+    asyncio.run(_run())

@@ -219,7 +219,7 @@ def _score_equipment(
         reason = "Дополнительное оборудование по желанию (монтажник привезёт и настроит)."
 
         if did == "cudy_wr3000":
-            if top_speed_mbps >= 400 and not needs_mesh and (needs.has_own_router is False or old_or_non_gigabit):
+            if not needs_mesh and (needs.has_own_router is False or (top_speed_mbps >= 400 and old_or_non_gigabit)):
                 score = 92
                 needed = "RECOMMENDED"
                 reason = "Оптимален для скорости 400–1000 Мбит/с в квартире до 2 комнат."

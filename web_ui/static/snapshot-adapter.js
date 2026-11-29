@@ -1217,10 +1217,7 @@ function computeManager(liveCtx, flags) {
   const slotStr = [of.work_date, of.work_time].filter(Boolean).join(" ");
   const contactStr = [nameStr, of.phone || liveCtx.callerId, slotStr].filter(Boolean).join(" · ") || "—";
 
-  const commentParts = [];
-  if (of.comment_for_installer) commentParts.push(of.comment_for_installer);
-  if (of.post_promo_summary && cov?.status === "READY") commentParts.push(of.post_promo_summary);
-  const commentStr = commentParts.join(" · ") || (connected ? "Собирается по ходу диалога…" : "—");
+  const commentStr = (of.comment_for_installer || "").trim() || "—";
 
   const outcome = computeCallOutcome(liveCtx);
   const doneCount = flags.filter((f) => f.status === "done").length;

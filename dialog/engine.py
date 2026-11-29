@@ -121,6 +121,7 @@ _KB_OR_TARIFF_QUESTION_RE = re.compile(
     r"тв|канал\w*|иви|подключ\w*|кабел\w*|мастер\w*|монтажник\w*|замороз\w*|отпуск\w*|пауз\w*|"
     r"оплат\w*|абонемент\w*|цен\w*|рубл\w*|акци\w*|бонус\w*|ремонт\w*|айпи|ip|приставк\w*|модул\w*|"
     r"аренд\w*|рассрочк\w*|стоит\w*|сколько|что\s+(?:это|там|входит|значит|ещ[её])|"
+    r"роутер\w*[^.?!]{0,25}(?:входит|стоимость|стоит|бесплатн|аренд|рассрочк)|"
     r"как\s+(?:происход\w*|работа\w*|подключ\w*|плат\w*)|можно\s+ли)\b",
     re.I,
 )
@@ -1470,7 +1471,7 @@ class MarinaDialogEngine:
             or (new_router_warn != prev_router_warn)
             or (new_eq_ids != prev_eq_ids)
         )
-        is_consultative_branch = bool(
+        is_confirm_followup_qa = bool(
             ticket is None
             and not address_updated
             and not address_reset_this_turn
@@ -1478,21 +1479,41 @@ class MarinaDialogEngine:
             and not ctx.declined_non_ready_check
             and state.coverage is not None
             and state.coverage.status == BuildingStatus.READY
-            and state.recommendations is not None
-            and ctx.presented_tariffs
-            and not state.conditions_confirmed
+            and state.conditions_confirmed
+            and not provided_order_fields
             and (
-                bool(objection_topics)
-                or user_asks_qa
-                or extracted.reject_offer
-                or extracted.asks_post_promo
-                or is_soft_decline
-                or (
-                    state.node == DialogNode.REFINE_AND_OBJECTIONS
-                    and state.post_promo_explained
-                    and action_name != "present_tariff"
-                    and not client_consents
-                    and not explicit_tariff_pick
+                is_question
+                or is_kb_or_tariff_q
+                or bool(objection_topics)
+                or extracted.has_own_router is not None
+            )
+        )
+        is_consultative_branch = bool(
+            is_confirm_followup_qa
+            or (
+                ticket is None
+                and not address_updated
+                and not address_reset_this_turn
+                and not asked_recorded_address
+                and not ctx.declined_non_ready_check
+                and state.coverage is not None
+                and state.coverage.status == BuildingStatus.READY
+                and state.recommendations is not None
+                and ctx.presented_tariffs
+                and not state.conditions_confirmed
+                and (
+                    bool(objection_topics)
+                    or user_asks_qa
+                    or extracted.reject_offer
+                    or extracted.asks_post_promo
+                    or is_soft_decline
+                    or (
+                        state.node == DialogNode.REFINE_AND_OBJECTIONS
+                        and state.post_promo_explained
+                        and action_name != "present_tariff"
+                        and not client_consents
+                        and not explicit_tariff_pick
+                    )
                 )
             )
         )
@@ -1558,6 +1579,7 @@ class MarinaDialogEngine:
             and (not hesitating)
             and (not is_soft_decline)
             and (not is_kb_or_tariff_q)
+            and (not is_confirm_followup_qa)
             and not any(t in CONSULTATIVE_TOPICS for t in objection_topics)
             and is_side_turn
         )
@@ -1765,10 +1787,20 @@ class MarinaDialogEngine:
             if wtime:
                 f.work_time = wtime
         if ext.comment_for_installer:
-            if f.comment_for_installer and ext.comment_for_installer not in f.comment_for_installer:
-                f.comment_for_installer = f"{f.comment_for_installer}; {ext.comment_for_installer}"
-            else:
-                f.comment_for_installer = ext.comment_for_installer
+            c_clean = " ".join(ext.comment_for_installer.split()).strip(" .;")
+            is_boilerplate = bool(
+                re.fullmatch(
+                    r"(?:нужен\s+роутер|свой\s+роутер|нет\s+роутера|нету\s+роутера|роутер\s+от\s+скайн[еэ]т|"
+                    r"без\s+роутера|хочу\s+скайн[еэ]т.*|тариф\s+.*|быстрый\s+интернет|работа\s+из\s+дома)",
+                    c_clean,
+                    re.I,
+                )
+            )
+            if c_clean and not is_boilerplate:
+                if f.comment_for_installer and c_clean not in f.comment_for_installer:
+                    f.comment_for_installer = f"{f.comment_for_installer}; {c_clean}"
+                else:
+                    f.comment_for_installer = c_clean
 
     def _pick_active_tariff(
         self,
@@ -1963,30 +1995,7 @@ class MarinaDialogEngine:
                 })
                 citations.append({"url": dev["source_url"], "verified_at": dev["verified_at"]})
 
-        # Enrich installer comment for ORDER without overwriting caller's own notes
-        if status == BuildingStatus.READY:
-            tech_notes: list[str] = []
-            if selected_tariff and selected_tariff.speed_mbps >= 400:
-                tech_notes.append("Проверить 8-жильный кабель для скорости от 400 Мбит/с")
-            if state.needs.has_own_router is True:
-                if ctx and ctx.router_model_named:
-                    tech_notes.append(f"Свой роутер ({ctx.router_model_named}), настройка бесплатно")
-                else:
-                    tech_notes.append("Настройка своего роутера бесплатно")
-            if ctx and ctx.cable_present is True:
-                tech_notes.append("Кабель в квартире остался от прежнего подключения (проверить жильность)")
-            elif ctx and ctx.cable_present is False:
-                tech_notes.append("Кабеля в квартире нет — требуется прокладка")
-            if ctx and ctx.flat_had_previous_contract:
-                tech_notes.append("В квартире ранее был договор SkyNet (промо «Хочу» недоступно)")
-            if equipment_snap:
-                models = ", ".join(d["model_name"] for d in equipment_snap)
-                tech_notes.append(f"Привезти оборудование: {models}")
-            existing = state.order_fields.comment_for_installer.strip()
-            for note in tech_notes:
-                if note not in existing:
-                    existing = f"{existing}; {note}" if existing else note
-            state.order_fields.comment_for_installer = existing
+        # Leave comment_for_installer strictly to explicit caller requests for the installer (no auto-generated notes).
 
         needs_parts: list[str] = []
         if state.needs.people_count:
@@ -2413,10 +2422,61 @@ class MarinaDialogEngine:
             return STATIC_QUESTIONS["ask_address"], True
 
         if state.node == DialogNode.CONFIRM_AND_SLOT and state.conditions_confirmed:
+            has_order_fields_in_turn = any([
+                bool(ext.first_name),
+                bool(ext.last_name),
+                bool(ext.phone),
+                ext.floor is not None,
+                bool(ext.flat),
+                bool(ext.work_date),
+                bool(ext.work_time),
+            ])
+            missing = missing_order_fields_ru(state)
+            fields_str = (
+                missing[0]
+                if len(missing) == 1
+                else ", ".join(missing[:-1]) + " и " + missing[-1]
+            ) if missing else ""
+            ask_tail = f"Назовите {fields_str}." if fields_str else "Подтвердите оформление заявки."
+            if state.address.status == BuildingStatus.READY and not has_order_fields_in_turn:
+                if ext.has_own_router is False:
+                    pay = build_payment_summary(state, self.catalog)
+                    pay_line = f"{pay['spoken_total_summary']} " if pay else ""
+                    if "?" in user_text or "router_rent_or_buy" in objection_topics:
+                        return (
+                            f"Роутер в цену тарифа не входит, наш гигабитный стоит 3500 рублей с бесплатной настройкой, добавила к заявке. "
+                            f"{pay_line}{ask_tail}"
+                        ).strip(), True
+                    return (
+                        f"Хорошо, добавила наш гигабитный роутер за 3500 рублей, мастер привезёт и настроит бесплатно. "
+                        f"{pay_line}{ask_tail}"
+                    ).strip(), True
+                if ext.has_own_router is True:
+                    warn = (
+                        "Для высокой скорости нужен гигабитный роутер, старый урежет до ста мегабит. "
+                        if (state.recommendations and state.recommendations.router_warning)
+                        else ""
+                    )
+                    return (
+                        f"Хорошо, записала свой роутер, мастер настроит его бесплатно. {warn}{ask_tail}"
+                    ).strip(), True
+                if ("?" in user_text or objection_topics) and ctx.asked_order_fields:
+                    ans = build_objection_reply(objection_topics, state, self.catalog) if objection_topics else ""
+                    if not ans:
+                        kb = retrieve_skynet_kb_facts(user_text, objection_topics, state, limit=1)
+                        ans = kb[0] if kb else ""
+                    if ans:
+                        return f"{ans} {ask_tail}".strip(), True
+            need_router_clarify = bool(
+                not ctx.asked_order_fields
+                and state.needs.has_own_router is None
+                and not state.order_fields.selected_device_ids
+            )
             return format_missing_order_prompt(
                 state,
                 self.catalog,
                 include_payment_summary=(not ctx.asked_order_fields),
+                ask_router=need_router_clarify,
             ), True
 
         cov = state.coverage
@@ -2437,7 +2497,12 @@ class MarinaDialogEngine:
         faster = find_faster_alternative(bundle, active_tariff)
         non_post_topics = [t for t in objection_topics if t != "post_promo"]
 
-        def _short_tail(top_tariff: ScoredTariff | None, *, compact: bool = False) -> str:
+        def _short_tail(
+            top_tariff: ScoredTariff | None,
+            *,
+            compact: bool = False,
+            multi_option: bool = False,
+        ) -> str:
             if (
                 bundle.router_warning
                 and "old_router" not in ctx.handled_objections
@@ -2481,7 +2546,7 @@ class MarinaDialogEngine:
                 return STATIC_QUESTIONS["ask_router_high_speed"]
             if ctx.flat_had_previous_contract and ctx.cable_present is None and not ctx.asked_cable_question:
                 return STATIC_QUESTIONS["ask_cable_left"]
-            return "Подойдёт такой вариант?"
+            return "Какой вариант подойдёт?" if multi_option else "Подойдёт такой вариант?"
 
         def _followup_tail() -> str:
             if required_action(state, ctx) == "ask_router":
@@ -2564,7 +2629,7 @@ class MarinaDialogEngine:
                 elif cheaper is not None:
                     tail = "Рассказать про вариант подешевле или оформим этот?"
                 else:
-                    tail = "Подойдёт такой вариант?"
+                    tail = "Какой вариант подойдёт?"
                 return f"{draft} {tail}".strip(), True
 
             if "tariff_why_fit" in objection_topics:
@@ -2573,7 +2638,8 @@ class MarinaDialogEngine:
                 if "old_router" in objection_topics and "old_router" not in ctx.handled_objections:
                     ctx.handled_objections.add("old_router")
                     draft = f"{draft} Старый роутер урежет скорость до сотни, наш гигабитный стоит 3500 рублей, а ваш мастер настроит бесплатно."
-                return (draft if "?" in draft else f"{draft} Подойдёт такой вариант?"), True
+                tail_fit = "Какой вариант подойдёт?" if (cheaper is not None or faster is not None) else "Подойдёт такой вариант?"
+                return (draft if "?" in draft else f"{draft} {tail_fit}"), True
 
             if "can_switch_tariff" in objection_topics:
                 ctx.handled_objections.add("can_switch_tariff")
@@ -2615,7 +2681,7 @@ class MarinaDialogEngine:
                 stay_months=state.needs.stay_months,
                 needs=state.needs,
             )
-            return f"{pitch} {_short_tail(target)}".strip(), True
+            return f"{pitch} {_short_tail(target, multi_option=True)}".strip(), True
 
         # Rejection / budget shift without explicit post-promo question
         if ext.reject_offer and bundle.top_tariffs and "price_too_high" not in non_post_topics:
@@ -2747,6 +2813,13 @@ class MarinaDialogEngine:
         existing_ticket: TicketRecord | None = None,
     ) -> dict[str, Any]:
         action_val = required_action_name or required_action(state, ctx)
+        need_router_on_contacts = bool(
+            action_val == "ask_contacts"
+            and state.address.status == BuildingStatus.READY
+            and state.needs.has_own_router is None
+            and not state.order_fields.selected_device_ids
+            and not (ctx and ctx.asked_order_fields)
+        )
         res: dict[str, Any] = {
             "required_action": action_val,
             "response_mode": "consultative_qa" if is_consultative_branch else "step_flow",
@@ -2759,7 +2832,7 @@ class MarinaDialogEngine:
             "objection_topics": objection_topics,
             "conditions_confirmed": state.conditions_confirmed,
             "post_promo_already_explained": state.post_promo_explained,
-            "router_already_asked": bool((ctx.asked_router_question if ctx else False) or state.needs.has_own_router is not None),
+            "router_already_asked": False if need_router_on_contacts else bool((ctx.asked_router_question if ctx else False) or state.needs.has_own_router is not None),
             "already_explained_topics": sorted(ctx.handled_objections) if ctx else [],
             "is_consultative_branch": is_consultative_branch,
             "recent_assistant_replies": (
@@ -2775,6 +2848,8 @@ class MarinaDialogEngine:
             "needs": state.needs.model_dump(exclude_none=True),
             "order_fields_filled": state.order_fields.model_dump(exclude_none=True),
         }
+        if need_router_on_contacts:
+            res["ask_router_before_contacts"] = True
         if state.address.status != BuildingStatus.READY and state.coverage is not None and ticket is None:
             if state.conditions_confirmed:
                 res["node_hint_override"] = (
@@ -3087,7 +3162,14 @@ class MarinaDialogEngine:
             ticket is None
             and not address_reset
             and (state.needs.has_own_router is not None or (ctx is not None and ctx.asked_router_question))
-            and re.search(r"\bроутер\s+свой\b|\bсвой\s+(?:роутер\s+)?или\s+(?:нужен\s+)?наш\b", low)
+            and not (
+                act == "ask_contacts"
+                and state.address.status == BuildingStatus.READY
+                and state.needs.has_own_router is None
+                and not state.order_fields.selected_device_ids
+                and (ctx is None or not ctx.asked_order_fields)
+            )
+            and re.search(r"\bроутер\s+свой\b|\bсвой\s+(?:роутер\s+)?или\s+(?:нужен\s+|добавить\s+)?наш\b", low)
         ):
             return False, "repeated_router_question"
 
@@ -3185,7 +3267,7 @@ class MarinaDialogEngine:
                 ):
                     return False, "missing_router_question"
             elif act == "ask_contacts":
-                if not any(k in low for k in ("имя", "фамил", "зовут", "телефон", "номер", "контакт")):
+                if not is_consultative_branch and not any(k in low for k in ("имя", "фамил", "зовут", "телефон", "номер", "контакт")):
                     return False, "missing_contacts_prompt"
             elif act == "ask_address":
                 if not any(k in low for k in ("адрес", "улиц", "дом", "куда", "подключ")):
