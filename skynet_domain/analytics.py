@@ -188,6 +188,9 @@ _BUILDING_STATUS_LABELS: tuple[tuple[str, str], ...] = (
 _OBJECTION_TITLES: dict[str, str] = {
     "post_promo": "Цена после окончания промо-акции",
     "price_too_high": "Возражение «Дорого» / запрос дешевле",
+    "abonement_explain": "Как работает абонемент",
+    "tariff_why_fit": "Почему выбран тариф / сравнение вариантов",
+    "can_switch_tariff": "Можно ли позже сменить тариф или скорость",
     "old_router": "Сомнения по старому роутеру",
     "hesitation_defer": "Пауза «Подумаю / не готов сейчас»",
     "short_stay": "Съёмное жильё / короткий срок",
