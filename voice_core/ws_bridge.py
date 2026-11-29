@@ -14,11 +14,19 @@ from typing import Any, Callable
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from contracts.schemas import AuditReport, BuildingStatus, DialogNode, DialogTurnResult, TicketRecord, WsServerEvent
+from contracts.schemas import (
+    AuditReport,
+    BuildingStatus,
+    ConsultState,
+    DialogNode,
+    DialogTurnResult,
+    TicketRecord,
+    WsServerEvent,
+)
 from dialog.engine import MarinaDialogEngine
 from dialog.flows import FILLER_PHRASES, GREETING_PHRASE, missing_order_fields_ru
 from voice_core.audio_dsp import AudioPhraseCache, BrowserOutboundDSP, InboundDenoiser
-from voice_core.call_recorder import CallSessionRecorder
+from voice_core.call_recorder import CallSessionRecorder, build_call_outcome
 from voice_core.smart_turn import RollingPcmBuffer, SmartTurnV3Detector
 from voice_core.stt_local import LocalOnnxSttEngine, LocalOnnxSttStream
 from voice_core.tts_elevenlabs import ElevenLabsTTS
@@ -516,6 +524,9 @@ class VoiceSessionOrchestrator:
         active_reply_for_delivery = ""
         last_ticket: TicketRecord | None = None
         last_audit: AuditReport | None = None
+        last_state: ConsultState | None = None
+        explicit_end_call = False
+        had_user_turn = False
         user_activity_seq = 0
         last_user_activity_mono = 0.0
         inbound_ring = RollingPcmBuffer(max_seconds=8.0, sample_rate=16000)
@@ -650,7 +661,8 @@ class VoiceSessionOrchestrator:
             append_after_filler: bool = False,
             turn_latency_ms: float | None = None,
         ) -> None:
-            nonlocal last_agent_reply, active_reply_for_delivery, last_ticket, last_audit
+            nonlocal last_agent_reply, active_reply_for_delivery, last_ticket, last_audit, last_state
+            last_state = result.state
             ctx = self.engine.get_context(session_id)
             extractor = getattr(self.engine, "extractor", None)
             prev_ext_seq = getattr(session, "_last_extract_seq", 0)
@@ -712,6 +724,17 @@ class VoiceSessionOrchestrator:
                 last_audit = result.audit
                 _log_rec("audit_report", {"score": result.audit.score, "passed": result.audit.passed_all_critical})
                 await session.send_event(WsServerEvent(type="audit_report", payload=result.audit.model_dump()))
+            await session.send_event(
+                WsServerEvent(
+                    type="call_outcome",
+                    payload=build_call_outcome(
+                        result.state,
+                        result.ticket or last_ticket,
+                        call_ended=bool(result.should_end_call),
+                        had_turns=had_user_turn or bool(result.reply_text),
+                    ),
+                )
+            )
             def _on_speaking_first_audio(tts_ttfb_ms: float | None, got_audio: bool) -> None:
                 if turn_latency_ms is not None:
                     _record_turn_timing(tts_ttfb_ms, got_audio)
@@ -745,7 +768,9 @@ class VoiceSessionOrchestrator:
             pre_extract_task: asyncio.Task[Any] | None = None,
             pre_extract_text: str = "",
         ) -> bool:
+            nonlocal had_user_turn
             async with turn_lock:
+                had_user_turn = True
                 _log_rec("user_turn", {"text": user_text, "source": source})
                 loop = asyncio.get_running_loop()
                 t_start = loop.time()
@@ -1223,6 +1248,18 @@ class VoiceSessionOrchestrator:
                         _log_rec("simulate_drop", {"session_id": session_id})
                         await self.engine.simulate_drop(session_id)
                         await session.send_event(WsServerEvent(type="ready", payload={"dropped_saved": True}))
+                    elif kind == "end_call":
+                        explicit_end_call = True
+                        _log_rec("end_call", {"session_id": session_id})
+                        final_outcome = build_call_outcome(
+                            last_state,
+                            last_ticket,
+                            call_ended=True,
+                            dropped=False,
+                            had_turns=had_user_turn or (last_state is not None),
+                        )
+                        await session.send_event(WsServerEvent(type="call_outcome", payload=final_outcome))
+                        break
                 elif "bytes" in msg and msg["bytes"]:
                     if recorder is not None:
                         recorder.record_inbound(msg["bytes"])
@@ -1230,7 +1267,8 @@ class VoiceSessionOrchestrator:
                     await stt_stream.send_pcm16(msg["bytes"])
         except WebSocketDisconnect as exc:
             _log_rec("disconnect", {"code": exc.code})
-            await self.engine.simulate_drop(session_id)
+            if not explicit_end_call:
+                await self.engine.simulate_drop(session_id)
         finally:
             _cancel_commit_timer()
             _cancel_activity_guard()

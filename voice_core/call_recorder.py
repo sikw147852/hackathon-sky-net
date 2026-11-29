@@ -13,7 +13,14 @@ import time
 from typing import Any
 import wave
 
-from contracts.schemas import AuditReport, ConsultState, TicketRecord
+from contracts.schemas import (
+    AuditReport,
+    BuildingStatus,
+    ConsultState,
+    IntentType,
+    TicketRecord,
+    TicketType,
+)
 
 log = logging.getLogger("voice_core.recorder")
 
@@ -191,6 +198,57 @@ def _percentile(values: list[float], pct: float) -> float | None:
     return round(s[lo] + (s[hi] - s[lo]) * frac, 1)
 
 
+def build_call_outcome(
+    consult_state: ConsultState | None = None,
+    ticket: TicketRecord | None = None,
+    *,
+    call_ended: bool = False,
+    dropped: bool = False,
+    had_turns: bool = False,
+) -> dict[str, Any]:
+    """Compute structured business outcome & flags for live UI and post-call analysis."""
+    coverage_status = consult_state.coverage.status if (consult_state is not None and consult_state.coverage is not None) else None
+    if (ticket is not None and ticket.ticket_type == TicketType.ORDER) or (
+        consult_state is not None and consult_state.conditions_confirmed
+    ):
+        code, label, tone, icon = "AGREED", "Договорились", "success", "check"
+    elif (
+        ticket is not None and ticket.ticket_type in (TicketType.ADDRESS_CHECK, TicketType.PLANNED_LEAD)
+    ) or coverage_status in (BuildingStatus.UNKNOWN, BuildingStatus.PLANNED):
+        code, label, tone, icon = "NEEDS_CHECK", "Передали на проверку", "warn", "clock"
+    elif (
+        (ticket is not None and ticket.ticket_type in (TicketType.TECH_SUPPORT, TicketType.BILLING, TicketType.B2B))
+        or (consult_state is not None and consult_state.intent in (IntentType.TECH_SUPPORT, IntentType.BILLING, IntentType.B2B))
+        or coverage_status == BuildingStatus.B2B_ONLY
+    ):
+        code, label, tone, icon = "TRANSFERRED", "Передали в обработку", "warn", "forward"
+    elif dropped:
+        code, label, tone, icon = "PAUSED", "Пауза · ждёт перезвона", "warn", "pause"
+    elif call_ended and had_turns:
+        code, label, tone, icon = "NOT_AGREED", "Не договорились", "danger", "cross"
+    elif not call_ended and (had_turns or consult_state is not None):
+        code, label, tone, icon = "IN_PROGRESS", "Идёт разговор", "accent", "live"
+    else:
+        code, label, tone, icon = "IDLE", "Ожидает звонка", "muted", "idle"
+
+    return {
+        "code": code,
+        "label": label,
+        "tone": tone,
+        "icon": icon,
+        "flags": {
+            "agreed": code == "AGREED",
+            "needs_check": code == "NEEDS_CHECK",
+            "transferred": code == "TRANSFERRED",
+            "paused": code == "PAUSED",
+            "not_agreed": code == "NOT_AGREED",
+            "has_ticket": bool(
+                ticket is not None or (consult_state is not None and bool(consult_state.ticket_id))
+            ),
+        },
+    }
+
+
 class CallSessionRecorder:
     """Records timeline-aligned stereo PCM16, structured JSONL events, and post-call analysis."""
 
@@ -360,6 +418,21 @@ class CallSessionRecorder:
         else:
             verdict_ru = "Найдены замечания: " + "; ".join(issues)
 
+        had_turns = bool(stt_finals or tts_events or any(e["type"] == "user_turn" for e in self._events))
+        has_explicit_end = any(e["type"] == "end_call" for e in self._events)
+        was_dropped = (
+            any(e["type"] == "simulate_drop" for e in self._events)
+            and not has_explicit_end
+            and ticket is None
+        )
+        call_outcome = build_call_outcome(
+            consult_state,
+            ticket,
+            call_ended=True,
+            dropped=was_dropped,
+            had_turns=had_turns,
+        )
+
         duration_s = round(max(self.elapsed_ms() / 1000.0, mic_metrics["duration_s"], agent_metrics["duration_s"]), 2)
 
         analysis: dict[str, Any] = {
@@ -394,6 +467,7 @@ class CallSessionRecorder:
             "audit_score": audit.score if audit else None,
             "audit": audit.model_dump() if audit else None,
             "final_node": consult_state.node.value if consult_state else None,
+            "call_outcome": call_outcome,
             "issues_detected": issues,
             "verdict_ru": verdict_ru,
         }

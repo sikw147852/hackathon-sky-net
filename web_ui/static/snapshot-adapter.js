@@ -96,8 +96,14 @@ export const SCENARIOS = [
         { k: "Контакт", v: "+7 (921) 482-19-04 · слот уточняется" },
         { k: "Комментарий", v: "Привезти роутер; проверить 8-жильный кабель" },
       ],
-      summary:
-        "Клиент подтвердил 400 Мбит/с и гигабитный роутер после озвучивания цены после акции. Осталось согласовать окно визита с учётом допуска УК.",
+      outcome: {
+        code: "IN_PROGRESS",
+        label: "Идёт разговор",
+        tone: "accent",
+        icon: "live",
+        flags: { connected: true, has_messages: true },
+      },
+      summary: "Идёт разговор",
       cta: { tone: "primary", label: "Перехватить звонок", doneLabel: "В работе ✓" },
     },
   },
@@ -186,10 +192,16 @@ export const SCENARIOS = [
         { k: "Тариф", v: "Т-400 / Т-500 · 900 ₽/мес (к оплате 5 400 ₽)" },
         { k: "Роутер", v: "Свой гигабитный (настройка бесплатно)" },
         { k: "Контакт", v: "+7 (911) 704-33-12 · Сб 11:00–14:00" },
-        { k: "Комментарий", v: "Не звонить раньше 10:30; паспорт и ЛК без наличных" },
+        { k: "Комментарий", v: "Не звонить раньше 10:30; оплата безналом" },
       ],
-      summary:
-        "Марина проверила гигабитность роутера, не навязывала покупку, закрыла полугодовой абонемент и предупредила про паспорт и безналичное пополнение ЛК.",
+      outcome: {
+        code: "AGREED",
+        label: "Договорились",
+        tone: "success",
+        icon: "check",
+        flags: { has_ticket: true, ticket_type: "ORDER" },
+      },
+      summary: "Договорились",
       cta: { tone: "primary", label: "Передать в CRM", doneLabel: "Передано в CRM ✓" },
     },
   },
@@ -263,8 +275,14 @@ export const SCENARIOS = [
         { k: "Контакт", v: "+7 (952) 319-88-40 · слот не выбран", tone: "muted" },
         { k: "Комментарий", v: "Чекпоинт 30 мин: предложить свой роутер или старт со 100 Мбит/с" },
       ],
-      summary:
-        "Клиент задумался из-за разовой покупки роутера за 3 500 ₽ (в SkyNet нет аренды роутеров). Перезвоните в течение 30 мин: предложите бесплатную настройку своего роутера (в т.ч. удалённую позже) или старт на 100 Мбит/с за 325 ₽/мес.",
+      outcome: {
+        code: "PAUSED",
+        label: "Пауза · ждёт перезвона",
+        tone: "warn",
+        icon: "pause",
+        flags: { dropped: true },
+      },
+      summary: "Пауза · ждёт перезвона",
       cta: { tone: "primary", label: "Перезвонить с оффером", doneLabel: "Перезвон назначен ✓" },
     },
   },
@@ -320,8 +338,14 @@ export const SCENARIOS = [
         { k: "Контакт", v: "+7 (904) 611-05-77 · приоритет", tone: "danger" },
         { k: "Комментарий", v: "Раздражение из-за повторного сбоя" },
       ],
-      summary:
-        "Входной роутер без DTMF распознал проблему за 1 реплику и не просил повторно перезагружать роутер. Проверьте домовой свич на Будапештской, 19.",
+      outcome: {
+        code: "TRANSFERRED",
+        label: "Передали в обработку",
+        tone: "warn",
+        icon: "forward",
+        flags: { has_ticket: true, ticket_type: "TECH_SUPPORT" },
+      },
+      summary: "Передали в обработку",
       cta: { tone: "danger", label: "Перехватить звонок", doneLabel: "Звонок перехвачен ✓" },
     },
   },
@@ -377,8 +401,14 @@ export const SCENARIOS = [
         { k: "Контакт", v: "Олег · +7 (921) 880-14-55" },
         { k: "Комментарий", v: "Уточнить возможность подключения по адресу" },
       ],
-      summary:
-        "Реестр покрытия вернул UNKNOWN. Марина не подтверждала подключение и не называла выдуманных сроков, а честно оформила CHK-2026-0009.",
+      outcome: {
+        code: "NEEDS_CHECK",
+        label: "Передали на проверку",
+        tone: "warn",
+        icon: "clock",
+        flags: { has_ticket: true, ticket_type: "ADDRESS_CHECK" },
+      },
+      summary: "Передали на проверку",
       cta: { tone: "primary", label: "Передать инженерам", doneLabel: "Передано ✓" },
     },
   },
@@ -429,8 +459,14 @@ export const SCENARIOS = [
         { k: "Контакт", v: "+7 (981) 205-71-90 · через 15 мин" },
         { k: "Комментарий", v: "Звонил из метро, плохая слышимость" },
       ],
-      summary:
-        "При шуме агент не записывает додуманный адрес. Сессия сохранена для 30-минутного Session Resume при перезвоне.",
+      outcome: {
+        code: "PAUSED",
+        label: "Пауза · ждёт перезвона",
+        tone: "warn",
+        icon: "pause",
+        flags: { dropped: true },
+      },
+      summary: "Пауза · ждёт перезвона",
       cta: { tone: "primary", label: "Поставить перезвон", doneLabel: "Запланировано ✓" },
     },
   },
@@ -467,8 +503,14 @@ export const SCENARIOS = [
         { k: "Контакт", v: "—", tone: "muted" },
         { k: "Комментарий", v: "—", tone: "muted" },
       ],
-      summary:
-        "Нажмите «Позвонить Марине», чтобы начать живой голосовой разговор через микрофон или текст.",
+      outcome: {
+        code: "IDLE",
+        label: "Ожидает звонка",
+        tone: "muted",
+        icon: "idle",
+        flags: {},
+      },
+      summary: "Ожидает звонка",
       cta: { tone: "primary", label: "Позвонить Марине", startLiveCall: true },
     },
   },
@@ -1012,8 +1054,117 @@ function computeTariffs(consultState, ticket) {
   };
 }
 
+const CALL_OUTCOME_META = {
+  AGREED: { code: "AGREED", label: "Договорились", tone: "success", icon: "check" },
+  NEEDS_CHECK: { code: "NEEDS_CHECK", label: "Передали на проверку", tone: "warn", icon: "clock" },
+  TRANSFERRED: { code: "TRANSFERRED", label: "Передали в обработку", tone: "warn", icon: "forward" },
+  PAUSED: { code: "PAUSED", label: "Пауза · ждёт перезвона", tone: "warn", icon: "pause" },
+  NOT_AGREED: { code: "NOT_AGREED", label: "Не договорились", tone: "danger", icon: "cross" },
+  IN_PROGRESS: { code: "IN_PROGRESS", label: "Идёт разговор", tone: "accent", icon: "live" },
+  IDLE: { code: "IDLE", label: "Ожидает звонка", tone: "muted", icon: "idle" },
+};
+
+const OUTCOME_DOT_MAP = {
+  success: "var(--success)",
+  warn: "var(--warn)",
+  danger: "var(--danger)",
+  accent: "var(--accent-bar)",
+  muted: "var(--fg-muted)",
+};
+
+function buildCallOutcome(code, overrides = {}, hasTicket = false) {
+  const meta = CALL_OUTCOME_META[code];
+  const resolvedCode = meta ? meta.code : String(code || "IDLE");
+  const flags = {
+    agreed: resolvedCode === "AGREED",
+    needs_check: resolvedCode === "NEEDS_CHECK",
+    transferred: resolvedCode === "TRANSFERRED",
+    paused: resolvedCode === "PAUSED",
+    not_agreed: resolvedCode === "NOT_AGREED",
+    has_ticket: Boolean(hasTicket),
+    ...(overrides.flags || {}),
+  };
+  return {
+    code: resolvedCode,
+    label: overrides.label || meta?.label || "Ожидает звонка",
+    tone: overrides.tone || meta?.tone || "muted",
+    icon: overrides.icon || meta?.icon || "idle",
+    flags,
+  };
+}
+
+export function computeCallOutcome(liveCtx) {
+  const {
+    connected = false,
+    dropped = false,
+    consultState = null,
+    ticket = null,
+    messages = [],
+    callOutcome = null,
+    lastCallAnalysis = null,
+  } = liveCtx || {};
+
+  const st = consultState || {};
+  const cov = st.coverage || null;
+  const msgs = Array.isArray(messages) ? messages : [];
+  const hasTicket = Boolean(ticket || st.ticket_id);
+
+  const backendOutcome =
+    callOutcome && callOutcome.code && callOutcome.label
+      ? callOutcome
+      : lastCallAnalysis?.call_outcome?.code && lastCallAnalysis?.call_outcome?.label
+      ? lastCallAnalysis.call_outcome
+      : null;
+
+  if (dropped && !ticket) {
+    const pausedOverrides = backendOutcome?.code === "PAUSED" ? backendOutcome : {};
+    return buildCallOutcome("PAUSED", pausedOverrides, hasTicket);
+  }
+
+  if (ticket) {
+    const ticketCode =
+      ticket.ticket_type === "ORDER"
+        ? "AGREED"
+        : ticket.ticket_type === "ADDRESS_CHECK" || ticket.ticket_type === "PLANNED_LEAD"
+        ? "NEEDS_CHECK"
+        : "TRANSFERRED";
+    if (backendOutcome && backendOutcome.code && !["IDLE", "IN_PROGRESS"].includes(backendOutcome.code)) {
+      return buildCallOutcome(backendOutcome.code, backendOutcome, hasTicket);
+    }
+    return buildCallOutcome(ticketCode, {}, hasTicket);
+  }
+
+  const usableBackend =
+    backendOutcome &&
+    !(!connected && backendOutcome.code === "IN_PROGRESS") &&
+    !(connected && backendOutcome.code === "IDLE");
+  if (usableBackend) {
+    return buildCallOutcome(backendOutcome.code, backendOutcome, hasTicket);
+  }
+
+  if (st.conditions_confirmed) {
+    return buildCallOutcome("AGREED", {}, hasTicket);
+  }
+  if (cov?.status === "UNKNOWN" || cov?.status === "PLANNED") {
+    return buildCallOutcome("NEEDS_CHECK", {}, hasTicket);
+  }
+  if (
+    ["TECH_SUPPORT", "BILLING", "B2B"].includes(st.intent) ||
+    cov?.status === "B2B_ONLY"
+  ) {
+    return buildCallOutcome("TRANSFERRED", {}, hasTicket);
+  }
+  if (connected) {
+    return buildCallOutcome("IN_PROGRESS", {}, hasTicket);
+  }
+  if (msgs.length > 0) {
+    return buildCallOutcome("NOT_AGREED", {}, hasTicket);
+  }
+  return buildCallOutcome("IDLE", {}, hasTicket);
+}
+
 function computeManager(liveCtx, flags) {
-  const { connected, dropped, consultState, ticket, audit, lastCallAnalysis } = liveCtx;
+  const { connected, dropped, consultState, ticket, audit } = liveCtx;
   const st = consultState || {};
   const of = st.order_fields || {};
   const cov = st.coverage;
@@ -1071,43 +1222,27 @@ function computeManager(liveCtx, flags) {
   if (of.post_promo_summary && cov?.status === "READY") commentParts.push(of.post_promo_summary);
   const commentStr = commentParts.join(" · ") || (connected ? "Собирается по ходу диалога…" : "—");
 
+  const outcome = computeCallOutcome(liveCtx);
   const doneCount = flags.filter((f) => f.status === "done").length;
-  let dot = "#98a0b3";
+  let dot = OUTCOME_DOT_MAP[outcome.tone] || "var(--fg-muted)";
   let statusText = "Нет активного звонка";
   if (dropped) {
-    dot = "#c4b5fd";
+    dot = "var(--warn)";
     statusText = "Чекпоинт сохранён (30 мин)";
   } else if (ticket) {
     const isErr = ticket.ticket_type === "TECH_SUPPORT" || ticket.ticket_type === "BILLING";
-    dot = isErr ? "#fda4af" : ticket.ticket_type === "ORDER" ? "#5eead4" : "#c4b5fd";
+    dot = isErr ? "var(--danger)" : ticket.ticket_type === "ORDER" ? "var(--success)" : "var(--warn)";
     const kindLabel = ticket.ticket_type === "ORDER" ? "Заявка SKY" : ticket.ticket_type === "ADDRESS_CHECK" ? "Проверка CHK" : "Зафиксировано";
     const auditSuffix = audit ? ` · Аудит ${audit.score}/100` : "";
     statusText = `${kindLabel} · ${ticket.ticket_id}${auditSuffix}`;
   } else if (connected) {
-    dot = "#38bdf8";
+    dot = "var(--accent-bar)";
     statusText = `Собрано ${doneCount} из ${flags.length}`;
+  } else if (outcome.code !== "IDLE") {
+    statusText = outcome.code === "NOT_AGREED" ? "Звонок завершён" : outcome.label;
   }
 
-  let summary = "Нажмите «Позвонить Марине», чтобы начать живой разговор через микрофон или текст.";
-  if (dropped) {
-    summary = "Связь прервана, состояние диалога сохранено в SQLite на 30 минут. Нажмите «Перезвонить», чтобы Марина продолжила с места остановки.";
-  } else if (audit) {
-    const criticalNote = audit.passed_all_critical ? "критичных замечаний нет" : "есть замечания";
-    const audioNote = lastCallAnalysis?.verdict_ru ? ` ${lastCallAnalysis.verdict_ru}` : "";
-    summary = `Аудит ${audit.score}/100 (${criticalNote}). ${ticket?.payment_reminder || audit.summary_ru}${audioNote}`;
-  } else if (lastCallAnalysis?.verdict_ru && !connected) {
-    summary = `Анализ звонка (${lastCallAnalysis.call_id}): ${lastCallAnalysis.verdict_ru}`;
-  } else if (ticket) {
-    summary = ticket.payment_reminder || "Заявка сохранена в SQLite и готова к передаче специалисту.";
-  } else if (st.recommendations?.requested_tariff_check) {
-    summary = st.recommendations.requested_tariff_check.spoken_explanation;
-  } else if (st.recommendations?.router_warning) {
-    summary = st.recommendations.router_warning;
-  } else if (cov?.note) {
-    summary = cov.note;
-  } else if (connected) {
-    summary = "Марина ведёт живой диалог: проверяет дом в базе из 27 580 адресов, подбирает скорость с запасом и фиксирует заявку.";
-  }
+  const summary = outcome.label;
 
   let cta = { tone: "primary", label: "Позвонить Марине", action: "start_call" };
   if (dropped) {
@@ -1134,6 +1269,7 @@ function computeManager(liveCtx, flags) {
       { k: "Контакт", v: contactStr, tone: contactStr === "—" ? "muted" : undefined },
       { k: "Комментарий", v: commentStr, tone: commentStr === "—" ? "muted" : undefined },
     ],
+    outcome,
     summary,
     cta,
   };
@@ -1151,6 +1287,7 @@ export function buildLiveSnapshot(liveCtx) {
     ticket = null,
     dropped = false,
     lastCallAnalysis = null,
+    callOutcome = null,
   } = liveCtx || {};
 
   let orbMode = "idle";
@@ -1188,7 +1325,7 @@ export function buildLiveSnapshot(liveCtx) {
 
   const flags = computeFlags(consultState, ticket, dropped, connected, messages);
   const tariffs = computeTariffs(consultState, ticket);
-  const manager = computeManager({ ...liveCtx, lastCallAnalysis }, flags);
+  const manager = computeManager({ ...liveCtx, callOutcome, lastCallAnalysis }, flags);
 
   return {
     id: "live",

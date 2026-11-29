@@ -1,6 +1,6 @@
-import { VoiceAudioEngine } from "./voice-audio.js?v=20261129a";
-import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "./snapshot-adapter.js?v=20261129a";
-import { createAnalyticsController } from "./analytics-view.js?v=20261129a";
+import { VoiceAudioEngine } from "./voice-audio.js?v=20261129b";
+import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "./snapshot-adapter.js?v=20261129b";
+import { createAnalyticsController } from "./analytics-view.js?v=20261129b";
 
 const FILLER_LABELS = {
   check_address: "Проверяет базу адресов…",
@@ -57,6 +57,7 @@ const live = {
   ticket: null,
   audit: null,
   lastCallAnalysis: null,
+  callOutcome: null,
   dropped: false,
   resumed: false,
   lastSentText: "",
@@ -66,6 +67,7 @@ const live = {
   pendingReadyResolve: null,
   pendingReplyResolve: null,
   pendingPlaybackResolve: null,
+  pendingOutcomeResolve: null,
   autoRunToken: 0,
 };
 
@@ -80,6 +82,8 @@ const el = {
   analyticsView: document.getElementById("analyticsView"),
   boardView: document.getElementById("boardView"),
   voiceCard: document.getElementById("voiceCard") || document.querySelector('section[data-od-id="orb-and-transcript"]'),
+  voiceStatusDot: document.getElementById("voiceStatusDot"),
+  voiceLiveMeta: document.getElementById("voiceLiveMeta"),
   scenarioBar: document.getElementById("scenarioBar"),
   callHeadline: document.getElementById("callHeadline"),
   callMeta: document.getElementById("callMeta"),
@@ -483,6 +487,7 @@ const audio = new VoiceAudioEngine({
     if (playing && live.voiceMode !== "speaking") {
       live.voiceMode = "speaking";
       orbEngine.setActivity("speaking");
+      updateVoiceCardStatus();
     }
   },
   onPlaybackState(playing, flushed) {
@@ -490,6 +495,7 @@ const audio = new VoiceAudioEngine({
       clearTimeout(live.speakFallbackTimer);
       live.voiceMode = "speaking";
       orbEngine.setActivity("speaking");
+      updateVoiceCardStatus();
     } else {
       if (live.pendingPlaybackResolve) {
         const res = live.pendingPlaybackResolve;
@@ -499,6 +505,7 @@ const audio = new VoiceAudioEngine({
       if (!flushed && live.connected) {
         live.voiceMode = "listening";
         orbEngine.setActivity("listening");
+        updateVoiceCardStatus();
       }
     }
   },
@@ -521,6 +528,10 @@ function fmtElapsed(sec) {
   return `${mm}:${ss}`;
 }
 
+function formatDuration(sec) {
+  return fmtElapsed(sec);
+}
+
 function startCallTimer() {
   stopCallTimer();
   live.timerHandle = setInterval(() => {
@@ -528,6 +539,7 @@ function startCallTimer() {
     if (state.scenarioId === "live") {
       const snap = getCurrentSnapshot();
       renderHeader(snap);
+      updateVoiceCardStatus();
     }
   }, 1000);
 }
@@ -554,6 +566,7 @@ function getCurrentSnapshot() {
       ticket: live.ticket,
       audit: live.audit,
       lastCallAnalysis: live.lastCallAnalysis,
+      callOutcome: live.callOutcome,
       dropped: live.dropped,
       resumed: live.resumed,
     });
@@ -944,6 +957,21 @@ function renderTariffs(snap) {
 
 let lastManagerScenarioId = null;
 const prevManagerValues = new Map();
+let lastRenderedOutcomeCode = null;
+let lastRenderedOutcomeLabel = null;
+let lastRenderedOutcomeScenarioId = null;
+
+const OUTCOME_ICON_MAP = {
+  check: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`,
+  clock: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2.1 1.3"/></svg>`,
+  forward: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"/><path d="M9 4.5L12.5 8L9 11.5"/></svg>`,
+  pause: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4.5v7"/><path d="M10 4.5v7"/></svg>`,
+  cross: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7"/><path d="M11.5 4.5l-7 7"/></svg>`,
+  live: `<span class="outcome-pill-live-dot" aria-hidden="true"></span>`,
+  idle: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5"/></svg>`,
+};
+
+const ALLOWED_OUTCOME_TONES = new Set(["success", "warn", "danger", "accent", "muted"]);
 
 const DOT_COLOR_MAP = {
   "#c4b5fd": "var(--warn)",
@@ -1011,7 +1039,36 @@ function renderManager(snap) {
   }
 
   if (el.aiDiagnosisText) {
-    el.aiDiagnosisText.textContent = m.summary;
+    const outcome = m.outcome || {
+      code: "IDLE",
+      label: m.summary || "Ожидает звонка",
+      tone: "muted",
+      icon: "idle",
+    };
+    const tone = ALLOWED_OUTCOME_TONES.has(outcome.tone) ? outcome.tone : "muted";
+    const iconHtml = OUTCOME_ICON_MAP[outcome.icon] || OUTCOME_ICON_MAP.idle;
+    const isSameScenario = lastRenderedOutcomeScenarioId === snap.id;
+    const shouldRender =
+      lastRenderedOutcomeCode !== outcome.code ||
+      lastRenderedOutcomeLabel !== outcome.label ||
+      !isSameScenario ||
+      el.aiDiagnosisText.children.length === 0;
+
+    if (shouldRender) {
+      const animateChange =
+        isSameScenario &&
+        lastRenderedOutcomeCode !== null &&
+        lastRenderedOutcomeCode !== outcome.code;
+      el.aiDiagnosisText.innerHTML = `
+        <span class="outcome-pill is-${tone}${animateChange ? " is-changing" : ""}" data-outcome-code="${escapeHtml(outcome.code || "")}">
+          <span class="outcome-pill-icon" aria-hidden="true">${iconHtml}</span>
+          <span class="outcome-pill-label">${escapeHtml(outcome.label || m.summary || "")}</span>
+        </span>
+      `;
+      lastRenderedOutcomeCode = outcome.code;
+      lastRenderedOutcomeLabel = outcome.label;
+      lastRenderedOutcomeScenarioId = snap.id;
+    }
   }
 
   if (el.primaryActionBtn) {
@@ -1070,12 +1127,49 @@ function getVoiceCardMode() {
   return "idle";
 }
 
-function syncVoiceCardStateClass() {
-  if (!el.voiceCard) return;
+function updateVoiceCardStatus() {
   const mode = getVoiceCardMode();
-  el.voiceCard.classList.toggle("is-idle", mode === "idle");
-  el.voiceCard.classList.toggle("is-active", mode === "active");
-  el.voiceCard.classList.toggle("is-ended", mode === "ended");
+  let dotState = "is-idle";
+  let metaText = "Готов";
+
+  if (mode === "active") {
+    let voiceStateRu = "Слушает";
+    dotState = "is-listening";
+    if (audio.muted) {
+      voiceStateRu = "Микрофон выкл.";
+      dotState = "is-muted";
+    } else if (live.voiceMode === "speaking") {
+      voiceStateRu = "Говорит";
+      dotState = "is-speaking";
+    } else if (live.voiceMode === "thinking") {
+      voiceStateRu = "Думает";
+      dotState = "is-thinking";
+    }
+    metaText = `${formatDuration(live.elapsedSec)} · ${voiceStateRu}`;
+  } else if (mode === "ended") {
+    dotState = "is-ended";
+    metaText = `${formatDuration(live.elapsedSec)} · Завершён`;
+  }
+
+  if (el.voiceStatusDot) {
+    const nextDotClass = `voice-identity-dot ${dotState}`;
+    if (el.voiceStatusDot.className !== nextDotClass) {
+      el.voiceStatusDot.className = nextDotClass;
+    }
+  }
+  if (el.voiceLiveMeta && el.voiceLiveMeta.textContent !== metaText) {
+    el.voiceLiveMeta.textContent = metaText;
+  }
+}
+
+function syncVoiceCardStateClass() {
+  if (el.voiceCard) {
+    const mode = getVoiceCardMode();
+    el.voiceCard.classList.toggle("is-idle", mode === "idle");
+    el.voiceCard.classList.toggle("is-active", mode === "active");
+    el.voiceCard.classList.toggle("is-ended", mode === "ended");
+  }
+  updateVoiceCardStatus();
 }
 
 let lastMuteViewKey = "";
@@ -1149,6 +1243,7 @@ function sendBargeIn() {
   live.voiceMode = "listening";
   orbEngine.setActivity("listening");
   orbEngine.pulse(0.9);
+  updateVoiceCardStatus();
 }
 
 function resetLiveConversationState({ preserveMessages = false } = {}) {
@@ -1162,6 +1257,12 @@ function resetLiveConversationState({ preserveMessages = false } = {}) {
   live.ticket = null;
   live.audit = null;
   live.lastCallAnalysis = null;
+  live.callOutcome = null;
+  if (live.pendingOutcomeResolve) {
+    const res = live.pendingOutcomeResolve;
+    live.pendingOutcomeResolve = null;
+    res(null);
+  }
   live.dropped = false;
   live.resumed = false;
   state.actionDone.live = false;
@@ -1171,6 +1272,7 @@ async function fetchPostCallAnalysis(targetSessionId) {
   if (!targetSessionId) return;
   for (let attempt = 0; attempt < 6; attempt++) {
     await new Promise((r) => setTimeout(r, attempt === 0 ? 500 : 700));
+    if (live.sessionId !== targetSessionId) return;
     try {
       const resp = await fetch("/api/calls?limit=4");
       if (!resp.ok) continue;
@@ -1178,11 +1280,8 @@ async function fetchPostCallAnalysis(targetSessionId) {
       const match = (data.items || []).find((it) => it.session_id === targetSessionId);
       if (match) {
         live.lastCallAnalysis = match;
-        const sizeKb = match.audio_bytes ? `${Math.round(match.audio_bytes / 1024)} КБ` : "без аудио";
-        const hasIssue = (match.issues_detected || []).length > 0;
-        const lineText = `Запись и анализ (${match.call_id}, ${sizeKb}): ${match.verdict_ru}`;
-        if (!live.messages.some((m) => m.who === "system" && m.text.includes(match.call_id))) {
-          live.messages.push({ who: "system", tone: hasIssue ? "warn" : "success", text: lineText });
+        if (match.call_outcome && typeof match.call_outcome === "object") {
+          live.callOutcome = match.call_outcome;
         }
         render();
         analyticsCtrl.markDirty();
@@ -1195,23 +1294,29 @@ async function fetchPostCallAnalysis(targetSessionId) {
   analyticsCtrl.refreshPulse();
 }
 
+function waitForCallOutcome(timeoutMs = 300) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (live.pendingOutcomeResolve) live.pendingOutcomeResolve = null;
+      resolve(null);
+    }, timeoutMs);
+    live.pendingOutcomeResolve = (payload) => {
+      clearTimeout(timer);
+      resolve(payload);
+    };
+  });
+}
+
 async function disconnectLiveCall({ markDropped = false } = {}) {
+  const seq = live.connectionSeq;
   const closedSessionId = live.sessionId;
   const hadMessages = live.messages.length > 0;
+  const activeSocket = live.ws;
   live.autoRunToken += 1;
   clearTimeout(live.speakFallbackTimer);
   stopCallTimer();
   audio.flushPlayback(30, 300);
-  await audio.stop();
-  if (live.ws) {
-    const old = live.ws;
-    live.ws = null;
-    old.onclose = null;
-    old.onmessage = null;
-    try {
-      old.close();
-    } catch {}
-  }
+
   live.connecting = false;
   live.connected = false;
   live.voiceMode = "idle";
@@ -1219,6 +1324,51 @@ async function disconnectLiveCall({ markDropped = false } = {}) {
   if (markDropped) {
     live.dropped = true;
   }
+  render();
+
+  let outcomePromise = null;
+  if (!markDropped && activeSocket && activeSocket.readyState === WebSocket.OPEN) {
+    outcomePromise = waitForCallOutcome(300);
+    activeSocket.onclose = () => {
+      if (live.ws === activeSocket) live.ws = null;
+      if (live.pendingOutcomeResolve) {
+        const res = live.pendingOutcomeResolve;
+        live.pendingOutcomeResolve = null;
+        res(null);
+      }
+    };
+    try {
+      activeSocket.send(JSON.stringify({ type: "end_call" }));
+    } catch {
+      if (live.pendingOutcomeResolve) {
+        const res = live.pendingOutcomeResolve;
+        live.pendingOutcomeResolve = null;
+        res(null);
+      }
+    }
+  }
+
+  await audio.stop();
+  if (outcomePromise) {
+    await outcomePromise;
+  }
+
+  if (seq !== live.connectionSeq) return;
+
+  if (activeSocket) {
+    if (live.ws === activeSocket) live.ws = null;
+    activeSocket.onclose = null;
+    activeSocket.onmessage = null;
+    try {
+      activeSocket.close();
+    } catch {}
+  }
+  if (live.pendingOutcomeResolve) {
+    const res = live.pendingOutcomeResolve;
+    live.pendingOutcomeResolve = null;
+    res(null);
+  }
+
   render();
   if (hadMessages) {
     analyticsCtrl.markDirty();
@@ -1403,6 +1553,7 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
           if (live.connected) {
             live.voiceMode = "listening";
             orbEngine.setActivity("listening");
+            updateVoiceCardStatus();
           }
         }
       }, live.ttsConfigured ? 2400 : 900);
@@ -1429,6 +1580,16 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
       analyticsCtrl.refreshPulse();
     } else if (msg.type === "audit_report") {
       live.audit = msg.payload;
+      render();
+      analyticsCtrl.markDirty();
+      analyticsCtrl.refreshPulse();
+    } else if (msg.type === "call_outcome") {
+      live.callOutcome = msg.payload || null;
+      if (live.pendingOutcomeResolve) {
+        const res = live.pendingOutcomeResolve;
+        live.pendingOutcomeResolve = null;
+        res(live.callOutcome);
+      }
       render();
       analyticsCtrl.markDirty();
       analyticsCtrl.refreshPulse();
@@ -1675,9 +1836,13 @@ el.primaryActionBtn?.addEventListener("click", () => {
 
 el.copySummaryBtn?.addEventListener("click", async () => {
   const snap = getCurrentSnapshot();
+  const m = snap.manager;
+  const filledRows = (m.rows || [])
+    .filter((r) => r.v && r.v !== "—")
+    .map((r) => `${r.k}: ${r.v}`);
   const lines = [
-    ...snap.manager.rows.map((r) => `${r.k}: ${r.v}`),
-    `Итог: ${snap.manager.summary}`,
+    `Итог: ${m.outcome?.label || m.summary}`,
+    ...filledRows,
   ].join("\n");
   try {
     if (navigator.clipboard) await navigator.clipboard.writeText(lines);
