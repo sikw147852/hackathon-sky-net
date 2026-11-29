@@ -669,3 +669,285 @@ def test_floor_and_flat_not_parsed_as_corpus_and_post_promo_clears_on_switch(tmp
             storage.close()
 
     asyncio.run(_run())
+
+
+def test_required_action_does_not_repeat_ask_router_after_asked(tmp_path):
+    from dialog.flows import required_action
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "req_action.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-ra", caller_id="c-ra")
+            r1 = await engine.process_turn(
+                "s-ra",
+                "Комендантский проспект, 17 корпус 1. Работаем из дома вдвоём.",
+                deliver_immediately=True,
+            )
+            ctx = engine.get_context("s-ra")
+            assert ctx is not None
+            assert r1.state.order_fields.selected_tariff_id == "hochu_400"
+            assert ctx.asked_router_question is True
+            assert required_action(r1.state, ctx) == "confirm_offer"
+
+            ctx.asked_router_question = False
+            assert required_action(r1.state, ctx) == "ask_router"
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_regression_call_abonement_and_expensive_objection_no_repeat(tmp_path):
+    import re
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+    from voice_core.normalizer import normalize_for_tts
+
+    class FakeLiveAbonementExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+            self.seen_contexts: list[dict] = []
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            ext = heuristic_extract(user_text, state)
+            low = user_text.casefold()
+            if "что за абонемент" in low and "дорого" in low:
+                ext.asks_post_promo = True
+                ext.reject_offer = True
+                ext.reply = ""
+            elif "что такое абонемент" in low:
+                ext.asks_post_promo = True
+                ext.reply = ""
+            return ext
+
+        async def generate_reply(
+            self,
+            *,
+            user_text,
+            state,
+            recent_turns,
+            grounded_context,
+            draft_reply,
+            avoid_opener="",
+            last_assistant_reply="",
+        ):
+            self.seen_contexts.append(grounded_context)
+            low = user_text.casefold()
+            if "что за абонемент" in low and "дорого" in low:
+                return (
+                    "По абонементу вы оплачиваете сразу 3 месяца, полгода или год, тогда выходит от 850 рублей вместо 1700. "
+                    "Либо есть Хочу СкайНэт 100: 325 рублей по акции и от 700 потом, хватит до 8 устройств. Какой вариант ближе?"
+                )
+            if "что такое абонемент" in low:
+                return (
+                    "Абонемент работает так: вы вносите оплату сразу за весь период в личном кабинете, "
+                    "и за счёт этого месяц стоит почти вдвое дешевле. Срок потом можно поменять. Понятно объяснила?"
+                )
+            return draft_reply
+
+    async def _run() -> None:
+        # (a) Live LLM extractor path (must NOT fall back to missing_router_question and must NOT repeat)
+        storage_live = SkyNetStorage(tmp_path / "abon_live.sqlite3")
+        ext = FakeLiveAbonementExtractor()
+        engine_live = MarinaDialogEngine(storage=storage_live, extractor=ext)
+        try:
+            await engine_live.start_session("s-ab-live", caller_id="c-ab-live")
+            await engine_live.process_turn("s-ab-live", "Здравствуйте, девушка. Хочу интернет себе подключить.", deliver_immediately=True)
+            await engine_live.process_turn("s-ab-live", "Комендантский проспект, дом 17 корпус 1.", deliver_immediately=True)
+            r3 = await engine_live.process_turn(
+                "s-ab-live",
+                "Слушайте, вот мы живём вдвоём с девушкой, нам интернет нужен. Я работаю из дома, фильмы смотрим.",
+                deliver_immediately=True,
+            )
+            assert "400" in r3.reply_text
+            ctx = engine_live.get_context("s-ab-live")
+            assert ctx is not None and ctx.asked_router_question is True
+
+            r4 = await engine_live.process_turn(
+                "s-ab-live",
+                "Слушайте, а что за абонемент? И как-то 1 700 довольно дорого.",
+                deliver_immediately=True,
+            )
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert "850" in r4.reply_text and "100" in r4.reply_text
+            assert ctx.offered_cheaper_tariff_id == "hochu_100"
+            gctx4 = ext.seen_contexts[-1]
+            assert gctx4.get("cheaper_alternative", {}).get("name") == "Хочу СкайНэт 100"
+            assert gctx4.get("router_already_asked") is True
+            assert gctx4.get("is_consultative_branch") is True
+            assert "abonement_guide" in gctx4
+
+            r5 = await engine_live.process_turn(
+                "s-ab-live",
+                "А-а-а, слушайте, а расскажите, что такое абонемент?",
+                deliver_immediately=True,
+            )
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r5.reply_text != r4.reply_text
+            assert "роутер" not in r5.reply_text.casefold()
+        finally:
+            storage_live.close()
+
+        # (b) Offline deterministic path (must explain abonement + cheaper tariff + never repeat + pass TTS & Auditor)
+        storage_off = SkyNetStorage(tmp_path / "abon_off.sqlite3")
+        engine_off = MarinaDialogEngine(storage=storage_off)
+        try:
+            await engine_off.start_session("s-ab-off", caller_id="c-ab-off")
+            await engine_off.process_turn("s-ab-off", "Здравствуйте, хочу интернет подключить.", deliver_immediately=True)
+            await engine_off.process_turn("s-ab-off", "Комендантский проспект, дом 17 корпус 1.", deliver_immediately=True)
+            r3_off = await engine_off.process_turn(
+                "s-ab-off",
+                "Живём вдвоём с девушкой, я работаю из дома, фильмы смотрим.",
+                deliver_immediately=True,
+            )
+            r4_off = await engine_off.process_turn(
+                "s-ab-off",
+                "Слушайте, а что за абонемент? И как-то 1 700 довольно дорого.",
+                deliver_immediately=True,
+            )
+            assert "850" in r4_off.reply_text
+            assert "хочу скайнэт 100" in r4_off.reply_text.casefold()
+            assert "325" in r4_off.reply_text and "700" in r4_off.reply_text
+
+            r5_off = await engine_off.process_turn(
+                "s-ab-off",
+                "А расскажите, что такое абонемент?",
+                deliver_immediately=True,
+            )
+            assert r5_off.reply_text != r4_off.reply_text
+            assert "абонемент" in r5_off.reply_text.casefold() or "оплачиваете" in r5_off.reply_text.casefold()
+            assert "роутер" not in r5_off.reply_text.casefold()
+
+            r6_off = await engine_off.process_turn(
+                "s-ab-off",
+                "А расскажите подробнее, что такое абонемент?",
+                deliver_immediately=True,
+            )
+            assert r6_off.reply_text != r5_off.reply_text
+
+            for txt in (r3_off.reply_text, r4_off.reply_text, r5_off.reply_text, r6_off.reply_text):
+                spoken = normalize_for_tts(txt, add_stress=False, tune_pauses=True)
+                assert not re.search(r"\d", spoken), f"Unexpanded digit in {spoken!r}"
+
+            ctx_off = engine_off.get_context("s-ab-off")
+            assert ctx_off is not None
+            audit = engine_off.auditor.audit(ctx_off, engine_off.catalog, ticket=None)
+            assert audit.score == 100
+        finally:
+            storage_off.close()
+
+    asyncio.run(_run())
+
+
+def test_accepting_offered_cheaper_tariff_switches_without_pushback(tmp_path):
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "cheap_accept.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            # Variant A: caller picks "вариант подешевле" and submits immediately
+            await engine.start_session("s-cw", caller_id="c-cw")
+            await engine.process_turn(
+                "s-cw",
+                "Комендантский проспект, дом 17 корпус 1. Живём вдвоём с девушкой, я работаю из дома, смотрим кино.",
+                deliver_immediately=True,
+            )
+            r_exp = await engine.process_turn(
+                "s-cw",
+                "Слушайте, а что за абонемент? И как-то 1 700 довольно дорого.",
+                deliver_immediately=True,
+            )
+            assert engine.get_context("s-cw").offered_cheaper_tariff_id == "hochu_100"
+            assert "100" in r_exp.reply_text
+
+            r_done = await engine.process_turn(
+                "s-cw",
+                "Давайте тогда вариант подешевле, оформляем! Анна Иванова, +79991112233",
+                deliver_immediately=True,
+            )
+            assert r_done.ticket is not None
+            assert r_done.ticket.ticket_type == TicketType.ORDER
+            assert r_done.state.order_fields.selected_tariff_id == "hochu_100"
+            assert r_done.audit is not None and r_done.audit.score == 100
+
+            # Variant B: caller names "Хочу СкайНэт 100" after it was offered -> no pushback "слабоват"
+            await engine.start_session("s-cn", caller_id="c-cn")
+            await engine.process_turn(
+                "s-cn",
+                "Комендантский проспект, дом 17 корпус 1. Живём вдвоём с девушкой, работаю из дома.",
+                deliver_immediately=True,
+            )
+            await engine.process_turn(
+                "s-cn",
+                "Как-то 1 700 довольно дорого.",
+                deliver_immediately=True,
+            )
+            r_pick = await engine.process_turn(
+                "s-cn",
+                "Давайте Хочу СкайНэт 100",
+                deliver_immediately=True,
+            )
+            assert r_pick.state.order_fields.selected_tariff_id == "hochu_100"
+            assert "слабоват" not in r_pick.reply_text.casefold()
+            assert "хочу скайнэт 100" in r_pick.reply_text.casefold()
+
+            r_fin = await engine.process_turn(
+                "s-cn",
+                "Да, оформляйте! Анна Иванова, +79991112233",
+                deliver_immediately=True,
+            )
+            assert r_fin.ticket is not None
+            assert r_fin.state.order_fields.selected_tariff_id == "hochu_100"
+            assert r_fin.audit is not None and r_fin.audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_consultative_why_fit_and_can_switch_branches(tmp_path):
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "why_fit.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-wf", caller_id="c-wf")
+            r1 = await engine.process_turn(
+                "s-wf",
+                "Комендантский проспект, дом 17 корпус 1. Работаем вдвоём из дома, смотрим фильмы.",
+                deliver_immediately=True,
+            )
+            assert r1.state.order_fields.selected_tariff_id == "hochu_400"
+
+            r2 = await engine.process_turn(
+                "s-wf",
+                "А почему именно 400? 100 мегабит нам не хватит?",
+                deliver_immediately=True,
+            )
+            assert r2.state.order_fields.selected_tariff_id == "hochu_400"
+            assert "8 устройств" in r2.reply_text
+            assert "созвон" in r2.reply_text.casefold()
+            assert "?" in r2.reply_text
+            assert engine.get_context("s-wf").offered_cheaper_tariff_id == "hochu_100"
+
+            r3 = await engine.process_turn(
+                "s-wf",
+                "А потом можно поменять скорость?",
+                deliver_immediately=True,
+            )
+            assert "личном кабинете" in r3.reply_text.casefold()
+            assert r3.state.order_fields.selected_tariff_id == "hochu_400"
+            assert r3.reply_text != r2.reply_text
+
+            r4 = await engine.process_turn(
+                "s-wf",
+                "Хорошо, берём 400, оформляйте. Анна Иванова, +79991112233",
+                deliver_immediately=True,
+            )
+            assert r4.ticket is not None
+            assert r4.state.order_fields.selected_tariff_id == "hochu_400"
+            assert r4.audit is not None and r4.audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())

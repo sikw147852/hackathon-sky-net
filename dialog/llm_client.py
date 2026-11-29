@@ -444,12 +444,22 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         if re.search(r"\b(?:гигабитный|wi-?fi\s*6|новый\s+роутер)\b", low):
             turn.router_gigabit = True
 
-    # Customer explicitly names a tariff (never trigger on street house numbers or router-speed questions)
+    # Customer explicitly names a tariff (never trigger on street house numbers, router-speed or comparison questions)
     is_router_speed_q = bool(re.search(r"\b(?:роутер\w*[^.?!]{0,25}(?:100|400|1000)|потянет\s+ли[^.?!]{0,25}(?:100|400|1000))\b", low))
+    is_speed_comparison_q = bool(
+        state.recommendations is not None
+        and "?" in raw
+        and re.search(
+            r"\b(?:почему\s+именно|хватит\s+ли|не\s+хватит|подойд[её]т\s+ли|чем\s+отлича\w*|в\s+ч[её]м\s+разница|"
+            r"поменять\s+скорост\w*|сменить\s+скорост\w*|увеличить\s+скорост\w*)\b",
+            low,
+        )
+        and not re.search(r"\b(?:хочу|давайте|бер[её]м|возьм[её]м|оформ\w*|подключ\w*)\b", low)
+    )
     prefer_base = bool(re.search(r"\b(?:т[\s-]*\d+|базов\w*)\b", low)) or bool(
         state.coverage and not state.coverage.promo_eligible
     )
-    if not is_router_speed_q:
+    if not is_router_speed_q and not is_speed_comparison_q:
         if re.search(r"\bт[\s-]*100\s*pro\b|\bт[\s-]*100\s*про\b", low):
             turn.requested_tariff_id = "t_100_pro"
         elif re.search(r"\bкантри\s*pro\b|\bкантри\s*про\b", low):
@@ -549,7 +559,10 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         turn.comment_for_installer = "; ".join(dict.fromkeys(comment_parts))
 
     # Rejection / hesitation vs explicit/soft confirmation
-    if re.search(r"\b(?:дорого\w*|не\s+подходит|давайте\s+дешевле|подешевле|другой\s+тариф|не\s+устраивает)\b", low):
+    if re.search(r"\b(?:дорого\w*|не\s+подходит|не\s+устраивает)\b", low) or (
+        not is_explicit_submit(raw)
+        and re.search(r"\b(?:давайте\s+дешевле|подешевле|другой\s+тариф)\b", low)
+    ):
         turn.reject_offer = True
 
     if (
