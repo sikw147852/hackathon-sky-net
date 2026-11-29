@@ -19,7 +19,7 @@
 4. **Надёжный откат `/prev` и исправление открытия Аналитики ([server.py](../../app/server.py), [test_voice_and_api.py](../../tests/test_voice_and_api.py)):**
    - Добавлен маршрут `GET /prev` (снимок прежнего интерфейса `web_ui/static/prev.html`).
    - Выставлены `Cache-Control: no-store` для `/`, `/classic`, `/prev` и `Cache-Control: no-cache` для `/static/*` + query-версионирование `?v=20261129b`.
-5. **Бэкенд-флаги `call_outcome`, плашка «Итог звонка» и `SkyNet Оператор` ([schemas.py](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/sky-ui-minimal/contracts/schemas.py), [call_recorder.py](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/sky-ui-minimal/voice_core/call_recorder.py), [ws_bridge.py](file:///Users/rostislavkurskiy/.gemini/antigravity/scratch/sky-ui-minimal/voice_core/ws_bridge.py)):**
+5. **Бэкенд-флаги `call_outcome`, плашка «Итог звонка» и `SkyNet Оператор` ([schemas.py](../../contracts/schemas.py), [call_recorder.py](../../voice_core/call_recorder.py), [ws_bridge.py](../../voice_core/ws_bridge.py)):**
    - Добавлено WS-событие `call_outcome` и `build_call_outcome()` с 7 исходами (`Договорились`, `Передали на проверку`, `Передали в обработку`, `Пауза · ждёт перезвона`, `Не договорились`, `Идёт разговор`, `Ожидает звонка`), флагами и передачей по `{"type": "end_call"}` и в `analysis.json`.
    - Блок «Итог звонка» (`#aiDiagnosisText`) переведён на чистую анимированную статусную плашку `.outcome-pill` без лишнего текста под ней; из чата и карточки убраны технические сообщения `verdict_ru` («без шипения» / «тихий микрофон»).
    - В левой карточке `.voice-card` добавлена шапка `.voice-card-head` (`SkyNet Оператор` + живой статус/таймер) и подсказка `Позвонить оператору` под орбом в простое.
