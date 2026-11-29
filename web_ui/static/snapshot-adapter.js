@@ -596,6 +596,7 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
   const n = st.needs || {};
   const of = st.order_fields || {};
   const rec = st.recommendations;
+  const msgs = Array.isArray(messages) ? messages : [];
   const nonConn = ["TECH_SUPPORT", "BILLING"].includes(st.intent);
   const nonReadyCov = cov && ["UNKNOWN", "PLANNED", "B2B_ONLY"].includes(cov.status);
 
@@ -605,22 +606,22 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
   else if (st.intent === "TECH_SUPPORT") f0 = { status: "done", note: "Техподдержка" };
   else if (st.intent === "BILLING") f0 = { status: "done", note: "Оплата / ЛК" };
   else if (st.intent === "B2B") f0 = { status: "done", note: "Для бизнеса" };
-  else if (connected || messages.length > 0) f0 = { status: "active", note: "На линии" };
+  else if (connected || msgs.length > 0) f0 = { status: "active", note: "На линии" };
 
   // 2. Проверка адреса
   let f1 = { status: "pending", note: connected ? "Ожидает" : "" };
-  if (cov && st.address?.street && st.address?.house) {
+  if (cov && ((st.address?.street && st.address?.house) || (!st.address?.street && cov.status))) {
     if (cov.status === "READY") {
       const note = cov.promo_eligible
         ? `READY · до ${cov.max_mbps} Мбит`
         : "READY · без промо";
       f1 = { status: "done", note };
     } else if (cov.status === "UNKNOWN") {
-      f1 = { status: "stopped", note: "UNKNOWN · проверка" };
+      f1 = { status: "warn", note: "Требует проверки" };
     } else if (cov.status === "PLANNED") {
-      f1 = { status: "stopped", note: "PLANNED · в плане УК" };
+      f1 = { status: "warn", note: "Дом в плане УК" };
     } else if (cov.status === "B2B_ONLY") {
-      f1 = { status: "stopped", note: "B2B_ONLY · юрлица" };
+      f1 = { status: "failed", note: "Только юрлица" };
     }
   } else if (nonConn) {
     f1 = st.address?.street
@@ -640,7 +641,13 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
     f2 = { status: "pending", note: "Пропущено" };
   } else if (hasAnyNeeds(n)) {
     const note = summarizeNeedsNote(n);
-    const done = Boolean(rec || st.node === "RECOMMEND_COMPARE" || st.node === "REFINE_AND_OBJECTIONS" || st.node === "CONFIRM_AND_SLOT" || ticket);
+    const done = Boolean(
+      rec ||
+        st.node === "RECOMMEND_COMPARE" ||
+        st.node === "REFINE_AND_OBJECTIONS" ||
+        st.node === "CONFIRM_AND_SLOT" ||
+        ticket
+    );
     f2 = { status: done ? "done" : "active", note };
   } else if (st.node === "NEEDS_DISCOVERY") {
     f2 = { status: "active", note: "Сбор задач" };
@@ -652,10 +659,13 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
     f3 = { status: "pending", note: "Передано" };
   } else if (nonReadyCov) {
     f3 = { status: "pending", note: "Пропущено" };
-  } else if (rec?.top_tariffs?.length) {
-    const chosenId = of.selected_tariff_id || rec.top_tariffs[0].tariff_id;
+  } else if (rec?.top_tariffs?.length || rec?.all_scored_tariffs?.length) {
     const pool = rec.all_scored_tariffs?.length ? rec.all_scored_tariffs : rec.top_tariffs;
-    const chosen = pool.find((x) => x.tariff_id === chosenId) || rec.top_tariffs[0];
+    const chosen =
+      (of.selected_tariff_id && pool.find((x) => x.tariff_id === of.selected_tariff_id)) ||
+      rec.top_tariffs?.[0] ||
+      pool[0];
+    const speedPart = chosen?.speed_mbps ? `${chosen.speed_mbps} Мбит` : "";
     const routerPart =
       n.has_own_router === true
         ? n.router_gigabit === false
@@ -663,13 +673,43 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
           : "свой роутер"
         : n.has_own_router === false
         ? "+ роутер"
-        : rec.equipment?.some((e) => e.needed === "RECOMMENDED")
+        : rec.equipment?.some((e) => e.needed === "RECOMMENDED") || of.selected_device_ids?.length > 0
         ? "+ оборуд."
         : "";
-    const note = [ `${chosen.speed_mbps} Мбит`, routerPart ].filter(Boolean).join(" · ");
-    if (dropped) f3 = { status: "stopped", note };
-    else if (st.conditions_confirmed || ticket) f3 = { status: "done", note };
-    else f3 = { status: "active", note };
+    const unavailableTariff =
+      chosen?.fit_verdict === "UNAVAILABLE" ||
+      rec.requested_tariff_check?.verdict_code === "UNAVAILABLE_AT_ADDRESS";
+    const budgetOrSpeedWarn =
+      chosen?.fit_verdict === "OVER_BUDGET" ||
+      chosen?.fit_verdict === "UNDERPOWERED" ||
+      rec.requested_tariff_check?.verdict_code === "UNDERPOWERED";
+    const routerWarn =
+      Boolean(rec.router_warning) ||
+      (n.has_own_router === true && n.router_gigabit === false);
+
+    if (unavailableTariff) {
+      f3 = { status: "failed", note: "Тариф недоступен" };
+    } else if (dropped) {
+      f3 = { status: "warn", note: [speedPart, "Пауза"].filter(Boolean).join(" · ") };
+    } else if (st.conditions_confirmed || ticket) {
+      f3 = { status: "done", note: [speedPart, routerPart].filter(Boolean).join(" · ") };
+    } else if (budgetOrSpeedWarn || routerWarn) {
+      let warnReason = "";
+      if (chosen?.fit_verdict === "OVER_BUDGET") warnReason = "Выше бюджета";
+      else if (
+        chosen?.fit_verdict === "UNDERPOWERED" ||
+        rec.requested_tariff_check?.verdict_code === "UNDERPOWERED"
+      ) {
+        warnReason = "Мало скорости";
+      } else if (routerWarn) {
+        warnReason = "Нужен 1G роутер";
+      }
+      f3 = { status: "warn", note: [speedPart, warnReason].filter(Boolean).join(" · ") };
+    } else {
+      f3 = { status: "active", note: [speedPart, routerPart].filter(Boolean).join(" · ") };
+    }
+  } else if (st.node === "RECOMMEND_COMPARE" || st.node === "REFINE_AND_OBJECTIONS") {
+    f3 = { status: "warn", note: "Подбор тарифа" };
   }
 
   // 5. Время визита мастера
@@ -678,7 +718,7 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
     const slot = [of.work_date, of.work_time].filter(Boolean).join(" ");
     f4 = { status: "done", note: slot || ticket.ticket_id };
   } else if (dropped && rec) {
-    f4 = { status: "pending", note: "Чекпоинт 30 мин" };
+    f4 = { status: "warn", note: "Чекпоинт 30 мин" };
   } else if (st.node === "CONFIRM_AND_SLOT") {
     const slot = [of.work_date, of.work_time].filter(Boolean).join(" ");
     f4 = {
@@ -859,7 +899,13 @@ function computeTariffs(consultState, ticket) {
     let leaderCue = "";
     if (ticket?.ticket_id) leaderCue = `Оформлен в заявке ${ticket.ticket_id}`;
     else if (st.conditions_confirmed) leaderCue = "Подтверждён клиентом";
-    else if (rec.requested_tariff_check && rec.requested_tariff_check.verdict_code !== "FITS_WITH_HEADROOM") {
+    else if (leader.fit_verdict === "UNAVAILABLE") {
+      leaderCue = leader.human_reasons?.[0] || "Недоступен по данному адресу";
+    } else if (leader.fit_verdict === "OVER_BUDGET") {
+      leaderCue = leader.human_reasons?.find((r) => r.includes("бюджет")) || "После акции дороже указанного бюджета";
+    } else if (leader.fit_verdict === "UNDERPOWERED") {
+      leaderCue = leader.human_reasons?.find((r) => r.includes("Мбит")) || "Недостаточно скорости для задач";
+    } else if (rec.requested_tariff_check && rec.requested_tariff_check.verdict_code !== "FITS_WITH_HEADROOM") {
       leaderCue = `Альтернатива с запасом · ${leader.score_pct}%`;
     } else if (leader.human_reasons?.length) {
       leaderCue = `${leader.score_pct}% совпадение · пост-промо учтено`;
@@ -867,13 +913,32 @@ function computeTariffs(consultState, ticket) {
       leaderCue = `${leader.score_pct}% совпадение`;
     }
 
+    let leaderMeta;
+    if (leader.fit_verdict === "UNAVAILABLE") {
+      leaderMeta = { tier: "low", bars: 1, fillPct: 24, badge: "Недоступен" };
+    } else if (leader.fit_verdict === "OVER_BUDGET") {
+      leaderMeta = { tier: "mid", bars: 2, fillPct: 56, badge: "Выше бюджета" };
+    } else if (leader.fit_verdict === "UNDERPOWERED") {
+      leaderMeta = { tier: "mid", bars: 2, fillPct: 52, badge: "Слабоват" };
+    } else {
+      const isSelected =
+        Boolean(st.order_fields?.selected_tariff_id) &&
+        st.order_fields.selected_tariff_id === leader.tariff_id;
+      leaderMeta = {
+        tier: "high",
+        bars: 4,
+        fillPct: 92,
+        badge: isSelected ? "Выбран" : "Оптимально",
+      };
+    }
+
     const leaderItem = {
       name: leader.name,
       price: formatTariffPriceLine(leader),
-      bars: 5,
-      tier: "high",
-      fillPct: Math.max(86, Math.min(96, Math.round(Number(leader.score_pct) || 90))),
-      badge: ticket?.ticket_id ? "Оформлен" : st.conditions_confirmed ? "Выбран" : "Оптимально",
+      bars: leaderMeta.bars,
+      tier: leaderMeta.tier,
+      fillPct: leaderMeta.fillPct,
+      badge: leaderMeta.badge,
       cue: leaderCue,
     };
 
@@ -892,17 +957,34 @@ function computeTariffs(consultState, ticket) {
 
     let routerHint = null;
     const n = st.needs || {};
-    if (rec.router_warning) {
-      routerHint = { tone: "warn", text: rec.router_warning };
+    const selectedDeviceIds = st.order_fields?.selected_device_ids || [];
+    const selectedDevices = selectedDeviceIds
+      .map((id) => rec.equipment?.find((e) => e.device_id === id))
+      .filter(Boolean);
+
+    if (rec.router_warning || (n.has_own_router === true && n.router_gigabit === false)) {
+      routerHint = {
+        tone: "warn",
+        text:
+          rec.router_warning ||
+          "Свой роутер до 100 Мбит/с — для высокой скорости нужен гигабитный роутер (наш за 3 500 ₽)",
+      };
     } else if (n.has_own_router === true && n.router_gigabit !== false) {
       routerHint = { tone: "ok", text: "Свой гигабитный роутер — настройка мастером 0 ₽" };
+    } else if (selectedDeviceIds.length > 0 || n.has_own_router === false) {
+      const deviceSummary = selectedDevices
+        .map((e) => `${e.model_name.replace(/^Роутер\s+|^Mesh-система\s+/i, "")} (${formatRub(e.price_rub)})`)
+        .join(", ");
+      routerHint = {
+        tone: "ok",
+        text: deviceSummary
+          ? `Выбрано оборудование: ${deviceSummary} — настройка мастером 0 ₽`
+          : "Добавим гигабитный роутер за 3 500 ₽ (настройка мастером 0 ₽)",
+      };
     } else if (leader && leader.speed_mbps >= 400) {
       routerHint = {
         tone: "info",
-        text:
-          n.has_own_router === false
-            ? "Добавим гигабитный роутер за 3 500 ₽ (настройка мастером 0 ₽)"
-            : "Для 400+ Мбит/с нужен гигабитный роутер (свой настроим за 0 ₽ или наш за 3 500 ₽)",
+        text: "Для 400+ Мбит/с нужен гигабитный роутер (свой настроим за 0 ₽ или наш за 3 500 ₽)",
       };
     }
 
