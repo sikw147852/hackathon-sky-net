@@ -387,7 +387,7 @@ def test_tts_transport_optimize_streaming_latency_400_fallback_and_default():
 
     async def _run() -> None:
         default_tts = ElevenLabsTTS(api_key="fake-tts-key")
-        assert default_tts.model_id == "eleven_turbo_v2_5"
+        assert default_tts.model_id == "eleven_v4_turbo"
         assert default_tts.optimize_streaming_latency is None
         default_tts._client = httpx.AsyncClient(
             transport=httpx.MockTransport(_tts_handler),
@@ -412,7 +412,7 @@ def test_tts_transport_optimize_streaming_latency_400_fallback_and_default():
             pcm1 = await tts.synthesize_pcm16("Хорошо, назовите улицу и дом.")
             assert len(pcm1) == 640
             assert tts.last_ttfb_ms is not None
-            assert "eleven_turbo_v2_5" in tts._no_opt_latency_models
+            assert "eleven_v4_turbo" in tts._no_opt_latency_models
             assert "optimize_streaming_latency=3" in urls[1]
             assert "optimize_streaming_latency=" not in urls[2]
 

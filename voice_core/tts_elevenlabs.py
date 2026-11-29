@@ -19,6 +19,7 @@ from voice_core.normalizer import normalize_for_tts
 log = logging.getLogger("voice_core.tts")
 
 VOICE6_ID = "bF7C2fCv7Zf30iT84wZ1"
+MARINA_VOICE_ID = "tHvkdDYIKRZSsD8v6JWR"
 
 
 def _http2_supported() -> bool:
@@ -46,13 +47,13 @@ class ElevenLabsTTS:
     def __init__(
         self,
         api_key: str,
-        voice_id: str = VOICE6_ID,
+        voice_id: str = MARINA_VOICE_ID,
         *,
-        model_id: str = "eleven_turbo_v2_5",
-        fallback_model_id: str = "eleven_flash_v2_5",
-        stability: float = 0.25,
-        similarity_boost: float = 0.70,
-        speed: float = 1.10,
+        model_id: str = "eleven_v4_turbo",
+        fallback_model_id: str = "eleven_turbo_v2_5",
+        stability: float = 0.45,
+        similarity_boost: float = 0.85,
+        speed: float = 0.95,
         toponyms_only: bool = True,
         voice6_tuning: bool = False,
         stress_mode: str | None = None,
@@ -63,7 +64,7 @@ class ElevenLabsTTS:
         first_chunk_timeout_s: float = 3.0,
     ) -> None:
         self.api_key = api_key.strip()
-        self.voice_id = voice_id.strip() or VOICE6_ID
+        self.voice_id = voice_id.strip() or MARINA_VOICE_ID
         self.model_id = model_id
         self.fallback_model_id = fallback_model_id
         self.stability = stability

@@ -39,12 +39,12 @@ class AppSettings:
     llm_fallback_api_key: str = ""
     llm_fallback_model: str = ""
     elevenlabs_api_key: str = ""
-    elevenlabs_voice_id: str = "bF7C2fCv7Zf30iT84wZ1"
-    elevenlabs_model_id: str = "eleven_turbo_v2_5"
-    elevenlabs_fallback_model_id: str = "eleven_flash_v2_5"
-    elevenlabs_stability: float = 0.25
-    elevenlabs_similarity_boost: float = 0.70
-    elevenlabs_speed: float = 1.10
+    elevenlabs_voice_id: str = "tHvkdDYIKRZSsD8v6JWR"
+    elevenlabs_model_id: str = "eleven_v4_turbo"
+    elevenlabs_fallback_model_id: str = "eleven_turbo_v2_5"
+    elevenlabs_stability: float = 0.45
+    elevenlabs_similarity_boost: float = 0.85
+    elevenlabs_speed: float = 0.95
     elevenlabs_stress_mode: str = "toponyms"
     elevenlabs_pronunciation_dict_id: str = ""
     elevenlabs_pronunciation_dict_version: str = ""
@@ -72,14 +72,14 @@ class AppSettings:
             llm_fallback_api_key=src.get("LLM_FALLBACK_API_KEY", "").strip(),
             llm_fallback_model=src.get("LLM_FALLBACK_MODEL", "").strip(),
             elevenlabs_api_key=src.get("ELEVENLABS_API_KEY", "").strip(),
-            elevenlabs_voice_id=src.get("ELEVENLABS_VOICE_ID", "bF7C2fCv7Zf30iT84wZ1").strip() or "bF7C2fCv7Zf30iT84wZ1",
-            elevenlabs_model_id=src.get("ELEVENLABS_MODEL_ID", "eleven_turbo_v2_5").strip() or "eleven_turbo_v2_5",
-            elevenlabs_fallback_model_id=src.get("ELEVENLABS_FALLBACK_MODEL_ID", "eleven_flash_v2_5").strip(),
-            elevenlabs_stability=_env_float(src, ("ELEVENLABS_STABILITY",), 0.25),
+            elevenlabs_voice_id=src.get("ELEVENLABS_VOICE_ID", "tHvkdDYIKRZSsD8v6JWR").strip() or "tHvkdDYIKRZSsD8v6JWR",
+            elevenlabs_model_id=src.get("ELEVENLABS_MODEL_ID", "eleven_v4_turbo").strip() or "eleven_v4_turbo",
+            elevenlabs_fallback_model_id=src.get("ELEVENLABS_FALLBACK_MODEL_ID", "eleven_turbo_v2_5").strip(),
+            elevenlabs_stability=_env_float(src, ("ELEVENLABS_STABILITY",), 0.45),
             elevenlabs_similarity_boost=_env_float(
-                src, ("ELEVENLABS_SIMILARITY", "ELEVENLABS_SIMILARITY_BOOST"), 0.70
+                src, ("ELEVENLABS_SIMILARITY", "ELEVENLABS_SIMILARITY_BOOST"), 0.85
             ),
-            elevenlabs_speed=_env_float(src, ("ELEVENLABS_SPEED",), 1.10),
+            elevenlabs_speed=_env_float(src, ("ELEVENLABS_SPEED",), 0.95),
             elevenlabs_stress_mode=_env_stress_mode(src, "toponyms"),
             elevenlabs_pronunciation_dict_id=src.get("ELEVENLABS_PRONUNCIATION_DICT_ID", "").strip(),
             elevenlabs_pronunciation_dict_version=src.get("ELEVENLABS_PRONUNCIATION_DICT_VERSION", "").strip(),

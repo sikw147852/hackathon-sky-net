@@ -210,6 +210,7 @@ VOICE6_STRESS: dict[str, str] = {
     "гигабитный": "гигаби\u0301тный",
     "гигабитная": "гигаби\u0301тная",
     "СкайНэт": "СкайНэ\u0301т",
+    "Скайнэт": "Скайнэ\u0301т",
     "абонемент": "абонеме\u0301нт",
     "абонемента": "абонеме\u0301нта",
     "абонементу": "абонеме\u0301нту",
@@ -930,7 +931,7 @@ def normalize_for_tts(
     out = re.sub(r"\b(\d{1,4})\s*/\s*(\d{1,4})\b(?=\s*(?:дн|мес|₽|руб|Мбит|Гбит))", r"\1 или \2", out, flags=re.I)
 
     # Telecom acronyms and brands
-    out = re.sub(r"\bSkyNet\b", "СкайНэт", out, flags=re.I)
+    out = re.sub(r"\b(?:SkyNet|СкайНэт)\b", "Скайнэт", out, flags=re.I)
     out = re.sub(r"\bWi[\s-]*Fi\b", "Вай-Фай", out, flags=re.I)
     out = re.sub(r"\bGPON\b", "джи-пон", out, flags=re.I)
     out = re.sub(r"\bPON\b", "пон", out, flags=re.I)

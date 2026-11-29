@@ -192,9 +192,16 @@ def test_elevenlabs_tts_defaults_stress_modes_and_v3_snapping():
     import httpx
 
     default_tts = ElevenLabsTTS(api_key="")
+    assert default_tts.voice_id == "tHvkdDYIKRZSsD8v6JWR"
+    assert default_tts.model_id == "eleven_v4_turbo"
+    assert default_tts.fallback_model_id == "eleven_turbo_v2_5"
+    assert default_tts.stability == 0.45
+    assert default_tts.similarity_boost == 0.85
+    assert default_tts.speed == 0.95
     assert default_tts.voice6_tuning is False
     assert default_tts.stress_mode == "toponyms"
     assert default_tts.optimize_streaming_latency is None
+    assert "Скайнэт" in normalize_for_tts("SkyNet и СкайНэт", add_stress=False)
 
     captured_payloads: list[dict] = []
 
