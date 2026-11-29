@@ -974,11 +974,17 @@ export function createAnalyticsController({ onGoToCall, onOpenAnalytics } = {}) 
     renderVoiceOps(els, data);
   }
 
+  function assertApiOk(resp) {
+    if (resp.ok) return;
+    if (resp.status === 404) {
+      throw new Error("HTTP 404 — сервер запущен на старом коде, перезапустите uvicorn");
+    }
+    throw new Error(`HTTP ${resp.status}`);
+  }
+
   async function fetchSummary(source) {
     const resp = await fetch(`/api/analytics/summary?source=${encodeURIComponent(source)}`);
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
-    }
+    assertApiOk(resp);
     return resp.json();
   }
 
@@ -1052,7 +1058,7 @@ export function createAnalyticsController({ onGoToCall, onOpenAnalytics } = {}) 
 
     try {
       const resp = await fetch("/api/analytics/seed-demo", { method: "POST" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      assertApiOk(resp);
       const payload = await resp.json();
       if (state.source === "live") {
         state.source = "all";
@@ -1088,7 +1094,7 @@ export function createAnalyticsController({ onGoToCall, onOpenAnalytics } = {}) 
 
     try {
       const resp = await fetch("/api/analytics/demo", { method: "DELETE" });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      assertApiOk(resp);
       state.dirty = true;
       await Promise.all([load({ force: true }), refreshPulse()]);
     } catch (err) {
