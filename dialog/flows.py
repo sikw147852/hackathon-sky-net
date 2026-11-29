@@ -216,6 +216,211 @@ SPEED_GUIDE_RU = (
     "Скорость всегда можно изменить в личном кабинете."
 )
 
+INSTALLER_SCHEDULE_POLICY_RU = (
+    "Монтажники работают ежедневно с 10 до 21 часа: доступны интервалы с 10 до 13, "
+    "с 13 до 17 и с 17 до 21 часа, а в домах с ограничениями управляющей компании — до 18 часов. "
+    "Если нужен визит к конкретному часу, например с 11 часов, записываем подходящий интервал и ставим точную пометку мастеру."
+)
+
+_EQUIPMENT_SPOKEN_META: dict[str, dict[str, Any]] = {
+    "deco_m4_3pack": {
+        "spoken_name": "комплект Wi-Fi из 3 модулей",
+        "accusative_short": "3 модуля",
+        "accusative_long": "комплект из 3 модулей",
+        "modules_count": 3,
+    },
+    "deco_m4_2pack": {
+        "spoken_name": "комплект Wi-Fi из 2 модулей",
+        "accusative_short": "2 модуля",
+        "accusative_long": "комплект из 2 модулей",
+        "modules_count": 2,
+    },
+    "cudy_m3000": {
+        "spoken_name": "Wi-Fi модуль",
+        "accusative_short": "Wi-Fi модуль",
+        "accusative_long": "Wi-Fi модуль",
+        "modules_count": 1,
+    },
+    "cudy_wr3000": {
+        "spoken_name": "гигабитный Wi-Fi роутер",
+        "accusative_short": "роутер",
+        "accusative_long": "гигабитный роутер",
+        "modules_count": 1,
+    },
+    "tvip_s705": {
+        "spoken_name": "беспроводная ТВ-приставка",
+        "accusative_short": "ТВ-приставку",
+        "accusative_long": "ТВ-приставку",
+        "modules_count": 1,
+    },
+    "tvip_s710": {
+        "spoken_name": "проводная ТВ-приставка",
+        "accusative_short": "ТВ-приставку",
+        "accusative_long": "ТВ-приставку",
+        "modules_count": 1,
+    },
+    "cudy_gs105": {
+        "spoken_name": "гигабитный разветвитель",
+        "accusative_short": "разветвитель",
+        "accusative_long": "разветвитель",
+        "modules_count": 1,
+    },
+    "eltex_ntu1l": {
+        "spoken_name": "оптический терминал",
+        "accusative_short": "терминал",
+        "accusative_long": "терминал",
+        "modules_count": 1,
+    },
+}
+
+
+def equipment_spoken_meta(
+    device_id: str,
+    model_name: str = "",
+    price_rub: int = 0,
+    spoken_description: str = "",
+) -> dict[str, Any]:
+    """Return spoken Russian equipment name, module count, and price without raw model codes."""
+    meta = _EQUIPMENT_SPOKEN_META.get(device_id)
+    if meta is None:
+        clean_name = "Wi-Fi оборудование" if "mesh" in model_name.casefold() else "оборудование"
+        meta = {
+            "spoken_name": clean_name,
+            "accusative_short": "оборудование",
+            "accusative_long": "оборудование",
+            "modules_count": 1,
+        }
+    return {
+        "device_id": device_id,
+        "spoken_name": meta["spoken_name"],
+        "accusative_short": meta["accusative_short"],
+        "accusative_long": meta["accusative_long"],
+        "modules_count": meta["modules_count"],
+        "price_rub": int(price_rub),
+        "spoken_description": spoken_description,
+    }
+
+
+def _active_tariff_for_payment(state: ConsultState) -> ScoredTariff | None:
+    bundle = state.recommendations
+    if bundle is None:
+        return None
+    pool = bundle.all_scored_tariffs or bundle.top_tariffs
+    tid = state.order_fields.selected_tariff_id
+    if tid:
+        matched = next((t for t in pool if t.tariff_id == tid), None)
+        if matched is not None:
+            return matched
+    return bundle.top_tariffs[0] if bundle.top_tariffs else None
+
+
+def build_payment_summary(
+    state: ConsultState,
+    catalog: SkyNetCatalog | None = None,
+    *,
+    include_recommended_equipment: bool = True,
+) -> dict[str, Any] | None:
+    """Compute exact tariff, equipment, module count, and grand total due on connect."""
+    chosen = _active_tariff_for_payment(state)
+    if chosen is None and catalog is not None and state.order_fields.selected_tariff_id:
+        t_raw = catalog.get_tariff(state.order_fields.selected_tariff_id)
+        if t_raw is not None:
+            p = catalog.calculate_price_breakdown(t_raw["tariff_id"])
+            promo_label = f"{int(p.activation_deposit_rub or 0)} {_rub(int(p.activation_deposit_rub or 0))} за первые {p.promo_days} дней"
+            base_due = int(p.activation_deposit_rub or 0) if t_raw.get("is_promo") else int(p.post_promo_monthly_rub) + int(p.connection_fee_30d_rub)
+            chosen_name = t_raw["name"]
+            tariff_due_rub = base_due
+            tariff_due_label = promo_label if t_raw.get("is_promo") else f"{base_due} {_rub(base_due)}"
+        else:
+            return None
+    elif chosen is not None:
+        chosen_name = chosen.name
+        p = chosen.price
+        if chosen.is_promo:
+            tariff_due_rub = int(p.activation_deposit_rub or 0)
+            tariff_due_label = f"{tariff_due_rub} {_rub(tariff_due_rub)} за первые {p.promo_days} дней"
+        else:
+            period = state.order_fields.selected_payment_period
+            if period == "365d" and p.post_promo_365d_monthly_rub:
+                tariff_due_rub = 12 * int(p.post_promo_365d_monthly_rub)
+                tariff_due_label = f"{tariff_due_rub} {_rub(tariff_due_rub)} на год"
+            elif period == "180d" and p.post_promo_180d_monthly_rub:
+                tariff_due_rub = 6 * int(p.post_promo_180d_monthly_rub)
+                tariff_due_label = f"{tariff_due_rub} {_rub(tariff_due_rub)} на полгода"
+            elif period == "90d" and p.post_promo_90d_monthly_rub:
+                tariff_due_rub = 3 * int(p.post_promo_90d_monthly_rub) + int(p.connection_fee_90d_plus_rub)
+                tariff_due_label = f"{tariff_due_rub} {_rub(tariff_due_rub)} на 3 месяца"
+            else:
+                tariff_due_rub = int(p.post_promo_monthly_rub) + int(p.connection_fee_30d_rub)
+                tariff_due_label = f"{tariff_due_rub} {_rub(tariff_due_rub)} за первый месяц"
+    else:
+        return None
+
+    equipment_items: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    device_ids = list(state.order_fields.selected_device_ids or [])
+    if not device_ids and include_recommended_equipment and state.recommendations is not None:
+        seen_cats: set[str] = set()
+        for dev in state.recommendations.equipment:
+            if dev.needed == "RECOMMENDED" and dev.category.value not in seen_cats:
+                seen_cats.add(dev.category.value)
+                device_ids.append(dev.device_id)
+
+    for did in device_ids:
+        if did in seen_ids:
+            continue
+        seen_ids.add(did)
+        dev_dict = catalog.get_device(did) if catalog is not None else None
+        if dev_dict is None and state.recommendations is not None:
+            matched_dev = next((d for d in state.recommendations.equipment if d.device_id == did), None)
+            if matched_dev is not None:
+                equipment_items.append(
+                    equipment_spoken_meta(
+                        did,
+                        matched_dev.model_name,
+                        int(matched_dev.price_rub),
+                        matched_dev.spoken_description,
+                    )
+                )
+        elif dev_dict is not None:
+            equipment_items.append(
+                equipment_spoken_meta(
+                    did,
+                    dev_dict.get("model_name", ""),
+                    int(dev_dict.get("price_rub", 0)),
+                    dev_dict.get("spoken_description", ""),
+                )
+            )
+
+    equipment_due_rub = sum(int(item["price_rub"]) for item in equipment_items)
+    total_due_rub = tariff_due_rub + equipment_due_rub
+
+    if equipment_items:
+        eq_short = equipment_items[0]["accusative_short"] if len(equipment_items) == 1 else "оборудование"
+        eq_long = equipment_items[0]["accusative_long"] if len(equipment_items) == 1 else "оборудование"
+        spoken_total_summary = (
+            f"Итого к оплате {total_due_rub} {_rub(total_due_rub)}: "
+            f"{tariff_due_rub} за тариф и {equipment_due_rub} за {eq_long}."
+        )
+        closing_payment_note = (
+            f"К оплате {total_due_rub} {_rub(total_due_rub)}: "
+            f"{tariff_due_rub} за тариф и {equipment_due_rub} за {eq_short}."
+        )
+    else:
+        spoken_total_summary = f"К оплате при подключении {tariff_due_label}."
+        closing_payment_note = f"К оплате {total_due_rub} {_rub(total_due_rub)} через личный кабинет."
+
+    return {
+        "tariff_name": chosen_name,
+        "tariff_due_rub": tariff_due_rub,
+        "tariff_due_label": tariff_due_label,
+        "equipment_items": equipment_items,
+        "equipment_due_rub": equipment_due_rub,
+        "total_due_on_connect_rub": total_due_rub,
+        "spoken_total_summary": spoken_total_summary,
+        "closing_payment_note": closing_payment_note,
+    }
+
 
 def _best_monthly_rub(tariff: ScoredTariff) -> int:
     p = tariff.price
@@ -394,13 +599,23 @@ _OBJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("remote_router_setup", re.compile(r"\b(?:куплю\s+(?:роутер\s+)?позже|удаленн\w*\s+настройк\w*|потом\s+настро\w*\s+роутер\w*|настроить\s+удаленн\w*)\b", re.I)),
     ("router_rent_or_buy", re.compile(r"\b(?:аренд\w*\s+роутер\w*|роутер\w*\s+в\s+аренд\w*|рассрочк\w*\s+на\s+роутер\w*|обязательно\s+(?:ли\s+)?(?:брать|покупать)\s+роутер\w*|сколько\s+стоит\s+роутер\w*|настро\w*\s+роутер\w*)\b", re.I)),
     ("old_router", re.compile(r"\b(?:старый\s+роутер\w*|роутер\w*(?:[,;\s]+(?:ему|ей|нам|уже|около|примерно|лет|года)){0,3}\s*\d{1,2}\s*(?:лет|года|год)|роутер\w*\s+(?:лет|года)\s+\d+|роутеру\s+(?:\d+\s*(?:лет|года|год)|(?:лет|года))|две\s+антенны|100\s*мегабит\w*\s+роутер\w*|потянет\s+ли\s+(?:мой\s+)?роутер\w*|не\s+знаю\s+какой\s+роутер\w*)\b", re.I)),
-    ("large_flat_mesh", re.compile(r"\b(?:тр[её]шк\w*|3\s*комн|4\s*комн|толст\w*\s+стен\w*|дальн\w*\s+комнат\w*|м[её]ртв\w*\s+зон\w*|два\s+этажа|mesh|меш)\b", re.I)),
+    ("large_flat_mesh", re.compile(
+        r"\b(?:тр[её]шк\w*|3\s*комн|4\s*комн|толст\w*\s+стен\w*|дальн\w*\s+комнат\w*|м[её]ртв\w*\s+зон\w*|два\s+этажа|"
+        r"mesh|м[еэ]ш\w*|дополнительн\w*\s+роутер\w*|(?:вай-?фай|wi-?fi)\s+(?:точ\w*|модул\w*|систем\w*)|"
+        r"сколько\s+модул\w*|сколько\s+стоит\s+(?:м[еэ]ш\w*|mesh|комплект\w*|модул\w*))\b",
+        re.I,
+    )),
     ("no_tv", re.compile(r"\b(?:без\s+тв|тв\s+не\s+нужн\w*|телевизор\s+не\s+нужн\w*|уберите\s+тв|отключите\s+тв|не\s+смотрю\s+телевизор)\b", re.I)),
     ("tv_setup", re.compile(r"\b(?:приставк\w*|смарт\s*тв|smart\s*tv|обычн\w*\s+телевизор|старый\s+телевизор|как\s+смотреть\s+тв|два\s+телевизора|федеральн\w*\s+канал|иви|ivi)\b", re.I)),
     ("external_ip", re.compile(r"\b(?:белый\s+ip|белый\s+айпи|внешний\s+ip|статический\s+ip|выделенный\s+ip|для\s+камер|для\s+сервера|удаленн\w*\s+доступ)\b", re.I)),
     ("switch_provider_bonus", re.compile(r"\b(?:бонус\s+за\s+переход|другого?\s+провайдер\w*|перехожу\s+от|ростелеком\w*|дом[\s.]*ру|билайн\w*|мтс|подключи\s+друга)\b", re.I)),
     ("repair_tariff", re.compile(r"\b(?:ид[её]т\s+ремонт|в\s+квартире\s+ремонт|заедем\s+позже|чернов\w*\s+отделк\w*|кабель\s+заранее)\b", re.I)),
-    ("uk_schedule", re.compile(r"\b(?:график\s+ук|управляющ\w*\s+компан\w*|щитов\w*|до\s+18(?::00)?|вечером\s+можно\s+ли|в\s+какое\s+время\s+мастер)\b", re.I)),
+    ("uk_schedule", re.compile(
+        r"\b(?:график\s+ук|управляющ\w*\s+компан\w*|щитов\w*|до\s+18(?::00)?|вечером\s+можно\s+ли|"
+        r"в\s+какое\s+время\s+мастер|с\s+какого\s+времени\s+вы\s+работа\w*|какого\s+времени\s+вы\s+(?:точно\s+)?работа\w*|"
+        r"во\s+сколько\s+работа\w*\s+мастер\w*|график\s+работы\s+мастер\w*|когда\s+подъедет\s+мастер)\b",
+        re.I,
+    )),
     ("cable_and_install", re.compile(r"\b(?:8-?жильн\w*|4-?жильн\w*|какой\s+кабель|скрыт\w*\s+платеж\w*|когда\s+приедет\s+мастер|как\s+быстро\s+подключ\w*)\b", re.I)),
     ("payment_and_freeze", re.compile(r"\b(?:наличн\w*|оплата\s+мастеру|заморозк\w*|в\s+отпуск|блокировк\w*|посуточн\w*|отложенн\w*\s+плат[её]ж)\b", re.I)),
     ("promo_restrictions", re.compile(r"\b(?:кто\s+может\s+подключ\w*|условия\s+акции|ограничения\s+акции|уже\s+был\s+скайн[еэ]т|была\s+подключена)\b", re.I)),
@@ -412,6 +627,7 @@ CONSULTATIVE_TOPICS: frozenset[str] = frozenset({
     "can_switch_tariff",
     "price_too_high",
     "post_promo",
+    "large_flat_mesh",
 })
 
 STATIC_POLICY_TOPICS: frozenset[str] = frozenset({
@@ -552,6 +768,55 @@ def build_tariff_fit_reply(
     return f"{top.name}: {top.human_speed_explainer} Скорость потом можно сменить в личном кабинете."
 
 
+def build_equipment_explanation(
+    state: ConsultState,
+    catalog: SkyNetCatalog,
+    *,
+    user_asked_mesh: bool = False,
+) -> str:
+    """Explain recommended Wi-Fi modules / router in plain Russian with module count, price, and total."""
+    did = ""
+    if state.recommendations is not None:
+        for dev in state.recommendations.equipment:
+            if dev.needed == "RECOMMENDED" and dev.category.value in ("wifi_large_flat", "wifi"):
+                did = dev.device_id
+                break
+    if not did:
+        rooms = state.needs.rooms_count or 0
+        if rooms >= 4:
+            did = "deco_m4_3pack"
+        elif rooms >= 3:
+            did = "deco_m4_2pack"
+        else:
+            did = "cudy_wr3000"
+
+    dev_dict = catalog.get_device(did)
+    price_rub = int(dev_dict["price_rub"]) if dev_dict is not None else 3500
+    meta = equipment_spoken_meta(
+        did,
+        dev_dict.get("model_name", "") if dev_dict else "",
+        price_rub,
+        dev_dict.get("spoken_description", "") if dev_dict else "",
+    )
+
+    lead = "Это " if user_asked_mesh else "Подойдёт "
+    if meta["modules_count"] >= 2:
+        desc = (
+            f"{lead}{meta['spoken_name']} за {price_rub} {_rub(price_rub)}: "
+            "они работают как одна сеть, чтобы сигнал не пропадал в дальних комнатах."
+        )
+    elif did == "cudy_m3000":
+        desc = f"{lead}{meta['spoken_name']} за {price_rub} {_rub(price_rub)} для ровного сигнала по всей квартире."
+    else:
+        desc = f"{lead}наш {meta['spoken_name']} за {price_rub} {_rub(price_rub)}, мастер настроит его бесплатно."
+
+    payment = build_payment_summary(state, catalog, include_recommended_equipment=False)
+    if payment is not None:
+        total_with_eq = int(payment["tariff_due_rub"]) + price_rub
+        return f"{desc} Вместе с тарифом итого {total_with_eq} {_rub(total_with_eq)}."
+    return desc
+
+
 def build_objection_reply(topics: list[str], state: ConsultState, catalog: SkyNetCatalog) -> str:
     """Build concise, verified, jargon-free answer for consultative and policy objections."""
     if not topics:
@@ -587,7 +852,9 @@ def build_objection_reply(topics: list[str], state: ConsultState, catalog: SkyNe
         elif topic == "autoprolongation":
             fragments.append(STATIC_QUESTIONS["autoprolongation_info"])
         elif topic == "uk_schedule":
-            fragments.append(STATIC_QUESTIONS["uk_schedule_note"])
+            fragments.append(
+                "Монтажники работают с 10 до 21 часа: интервалы с 10 до 13, с 13 до 17 или с 17 до 21 часа. В домах с графиком УК — обычно до 18 часов."
+            )
         elif topic == "cable_and_install":
             fragments.append(STATIC_QUESTIONS["connection_and_cable_info"])
         elif topic == "payment_and_freeze":
@@ -610,9 +877,7 @@ def build_objection_reply(topics: list[str], state: ConsultState, catalog: SkyNe
                     "Для обычного телевизора есть проводная приставка за 3600 рублей или беспроводная за 4700."
                 )
         elif topic == "large_flat_mesh":
-            fragments.append(
-                "Для большой квартиры есть комплект из 2 точек за 11000 рублей или из 3 точек за 16000."
-            )
+            fragments.append(build_equipment_explanation(state, catalog))
         elif topic == "short_stay":
             stay = state.needs.stay_months
             if state.coverage and state.coverage.promo_eligible and top and top.is_promo:
@@ -679,8 +944,13 @@ def missing_order_fields_ru(state: ConsultState) -> list[str]:
     return missing
 
 
-def format_missing_order_prompt(state: ConsultState) -> str:
-    """Ask concisely only for missing /order/ fields."""
+def format_missing_order_prompt(
+    state: ConsultState,
+    catalog: SkyNetCatalog | None = None,
+    *,
+    include_payment_summary: bool = False,
+) -> str:
+    """Ask concisely only for missing /order/ fields, optionally stating exact totals first."""
     missing = missing_order_fields_ru(state)
     if state.address.status != BuildingStatus.READY:
         if not missing:
@@ -689,12 +959,21 @@ def format_missing_order_prompt(state: ConsultState) -> str:
             return STATIC_QUESTIONS["ask_check_contacts"]
         return f"Хорошо, назовите {missing[0]} для связи."
 
+    prefix = ""
+    if include_payment_summary and catalog is not None:
+        payment = build_payment_summary(state, catalog)
+        if payment is not None:
+            prefix = f"{payment['spoken_total_summary']} "
+
     if not missing:
-        return "Все данные готовы. Подтвердите оформление заявки."
-    if len(missing) == 4:
+        return f"{prefix}Все данные готовы. Подтвердите оформление заявки.".strip()
+    if len(missing) == 4 and not prefix:
         return STATIC_QUESTIONS["ask_all_order_fields"]
     fields_str = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " и " + missing[-1]
-    return f"Договорились, назовите {fields_str}."
+    lead = prefix or "Договорились, "
+    if prefix:
+        return f"{prefix}Назовите {fields_str}.".strip()
+    return f"{lead}назовите {fields_str}.".strip()
 
 
 def _format_slot_day(work_date: str) -> str:
@@ -704,13 +983,37 @@ def _format_slot_day(work_date: str) -> str:
     return raw
 
 
-def format_order_closing_reply(state: ConsultState, ticket: TicketRecord) -> str:
-    """Format concise final ticket confirmation (<=30 words) with exact ticket_id."""
+def format_order_closing_reply(
+    state: ConsultState,
+    ticket: TicketRecord,
+    catalog: SkyNetCatalog | None = None,
+) -> str:
+    """Format concise final ticket confirmation (<=30 words) with exact ticket_id and totals."""
     if ticket.ticket_type == TicketType.ORDER:
         f = state.order_fields
         slot_parts = [p for p in (_format_slot_day(f.work_date), f.work_time) if p]
         slot_note = f", мастер {' '.join(slot_parts)}" if slot_parts else ""
-        return f"Заявка {ticket.ticket_id} оформлена{slot_note}. Понадобится паспорт, наличные не нужны."
+        pay_note = ""
+        if catalog is not None:
+            payment = build_payment_summary(state, catalog)
+            if payment is not None:
+                pay_note = f" {payment['closing_payment_note']}"
+        elif f.total_due_on_connect_rub is not None:
+            pay_note = f" К оплате {f.total_due_on_connect_rub} {_rub(int(f.total_due_on_connect_rub))}."
+        slot_ask = "" if slot_parts else " На какой день записать мастера?"
+        reply = f"Заявка {ticket.ticket_id} оформлена{slot_note}.{pay_note} Понадобится паспорт, наличные не нужны.{slot_ask}"
+        if len(reply.split()) > 30:
+            # Keep strictly <= 30 words while preserving ticket_id, exact total, passport/cash memo, and slot status
+            compact_pay = ""
+            if catalog is not None:
+                payment = build_payment_summary(state, catalog)
+                if payment is not None:
+                    tot = int(payment["total_due_on_connect_rub"])
+                    compact_pay = f" Итого {tot} {_rub(tot)}."
+            elif f.total_due_on_connect_rub is not None:
+                compact_pay = f" Итого {f.total_due_on_connect_rub} {_rub(int(f.total_due_on_connect_rub))}."
+            reply = f"Заявка {ticket.ticket_id} оформлена{slot_note}.{compact_pay} Нужен паспорт, наличные не нужны.{slot_ask}"
+        return " ".join(reply.split())
     if ticket.ticket_type == TicketType.ADDRESS_CHECK:
         return f"Запрос {ticket.ticket_id} на проверку адреса оформила. Специалисты проверят дом и свяжутся с вами."
     if ticket.ticket_type == TicketType.PLANNED_LEAD:

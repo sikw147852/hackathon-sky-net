@@ -103,15 +103,15 @@ def collect_allowed_catalog_prices(
             }:
                 allowed.add(int(state.order_fields.total_due_on_connect_rub))
             # Also allow valid abonement sums
-            for period_months, monthly in (
-                (3, p.post_promo_90d_monthly_rub),
-                (6, p.post_promo_180d_monthly_rub),
-                (12, p.post_promo_365d_monthly_rub),
+            for period_months, monthly, fee in (
+                (3, p.post_promo_90d_monthly_rub, p.connection_fee_90d_plus_rub),
+                (6, p.post_promo_180d_monthly_rub, 0),
+                (12, p.post_promo_365d_monthly_rub, 0),
             ):
                 if monthly is not None:
-                    sub_total = period_months * int(monthly) + p.connection_fee_90d_plus_rub
-                    allowed.add(sub_total)
-                    allowed.add(sub_total + eq_sum)
+                    sub_total = period_months * int(monthly) + int(fee)
+                    pure_sub = period_months * int(monthly)
+                    allowed.update({sub_total, sub_total + eq_sum, pure_sub, pure_sub + eq_sum})
 
     return allowed
 
@@ -268,7 +268,7 @@ class PostCallAuditor:
 
         router_ok = True
         if effective_speed >= 400 and state.address.status == BuildingStatus.READY and not is_routed_non_conn:
-            mentioned_router = any(w in joined_agent for w in ("роутер", "wi-fi", "вай-фай", "mesh", "меш"))
+            mentioned_router = any(w in joined_agent for w in ("роутер", "wi-fi", "вай-фай", "mesh", "меш", "модул"))
             needs_explicit_warning = bool(
                 state.needs.has_own_router
                 and (state.needs.router_gigabit is False or (state.needs.router_age_years or 0) >= 4)

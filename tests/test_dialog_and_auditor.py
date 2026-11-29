@@ -6,6 +6,7 @@ import asyncio
 from contracts.schemas import (
     AgreementStatus,
     BuildingStatus,
+    IntentType,
     TicketType,
 )
 from dialog.auditor import PostCallAuditor
@@ -947,6 +948,196 @@ def test_consultative_why_fit_and_can_switch_branches(tmp_path):
             assert r4.ticket is not None
             assert r4.state.order_fields.selected_tariff_id == "hochu_400"
             assert r4.audit is not None and r4.audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_regression_house_only_correction_updates_coverage(tmp_path):
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "house_corr.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-hc", caller_id="c-hc")
+            r1 = await engine.process_turn("s-hc", "Комендантский проспект, дом 111.", deliver_immediately=True)
+            assert r1.state.address.house == "111"
+            assert r1.state.address.status == BuildingStatus.UNKNOWN
+
+            # House-only correction ("Дом 17 корпус 1.") must inherit street and resolve coverage
+            r2 = await engine.process_turn("s-hc", "Дом 17 корпус 1.", deliver_immediately=True)
+            assert r2.state.address.street == "Комендантский проспект"
+            assert r2.state.address.house == "17"
+            assert r2.state.address.corpus == "1"
+            assert r2.state.address.status == BuildingStatus.READY
+            assert "подключён" in r2.reply_text.casefold()
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_regression_4rooms_wifi_modules_price_and_grand_total(tmp_path):
+    import re
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+
+    class FakeLiveMeshExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            ext = heuristic_extract(user_text, state)
+            if "мэш" in user_text.casefold():
+                ext.reply = "Так, Mesh расширяет Wi-Fi по квартире."
+            return ext
+
+        async def generate_reply(self, *, user_text, state, recent_turns, grounded_context, draft_reply, avoid_opener="", last_assistant_reply=""):
+            return draft_reply
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "mesh_total.sqlite3")
+        ext = FakeLiveMeshExtractor()
+        engine = MarinaDialogEngine(storage=storage, extractor=ext)
+        try:
+            await engine.start_session("s-m4", caller_id="c-m4")
+            await engine.process_turn("s-m4", "Комендантский проспект, дом 17 корпус 1.", deliver_immediately=True)
+
+            r_needs = await engine.process_turn(
+                "s-m4",
+                "Нас трое, я с женой работаю дома, ребёнок играет в игры, 4 комнаты, хотим Хочу СкайНэт 1000.",
+                deliver_immediately=True,
+            )
+            assert r_needs.state.order_fields.selected_tariff_id == "hochu_1000"
+            assert "deco_m4_3pack" in r_needs.state.order_fields.selected_device_ids
+            assert r_needs.state.order_fields.total_due_on_connect_rub == 17800
+            assert "540" in r_needs.reply_text
+            assert "3 модул" in r_needs.reply_text.casefold()
+            assert "16000" in r_needs.reply_text
+            assert not re.search(r"\bmesh\b", r_needs.reply_text, re.I)
+
+            r_mesh1 = await engine.process_turn("s-m4", "А-а, что такое мэш?", deliver_immediately=True)
+            ctx = engine.get_context("s-m4")
+            assert ctx is not None and ctx.last_reply_source != "extractor_fast_path"
+            assert "3 модул" in r_mesh1.reply_text.casefold()
+            assert "16000" in r_mesh1.reply_text
+            assert "17800" in r_mesh1.reply_text
+            assert not re.search(r"\bmesh\b", r_mesh1.reply_text, re.I)
+
+            r_mesh2 = await engine.process_turn("s-m4", "А это какие-то дополнительные роутеры?", deliver_immediately=True)
+            assert r_mesh2.reply_text != r_mesh1.reply_text
+            assert "16000" in r_mesh2.reply_text
+            assert "17800" in r_mesh2.reply_text
+            assert not re.search(r"\bmesh\b", r_mesh2.reply_text, re.I)
+
+            r_yes = await engine.process_turn("s-m4", "Слушайте, да, давайте, оформляем!", deliver_immediately=True)
+            assert r_yes.ticket is None
+            assert r_yes.state.conditions_confirmed is True
+            assert "17800" in r_yes.reply_text
+            assert "1800" in r_yes.reply_text
+            assert "16000" in r_yes.reply_text
+
+            r_done = await engine.process_turn(
+                "s-m4",
+                "Меня зовут Курский Ростислав, четвёртый этаж, квартира 13, 89211111111.",
+                deliver_immediately=True,
+            )
+            assert r_done.ticket is not None
+            assert r_done.ticket.ticket_type == TicketType.ORDER
+            assert r_done.ticket.order_fields.total_due_on_connect_rub == 17800
+            assert "17800" in r_done.reply_text
+            assert "1800" in r_done.reply_text and "16000" in r_done.reply_text
+            assert "3 модул" in r_done.reply_text.casefold()
+            assert "завтра" not in r_done.reply_text.casefold()
+            assert r_done.audit is not None and r_done.audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_regression_post_ticket_installer_time_no_hedging_or_junk_date(tmp_path):
+    from dialog.llm_client import sanitize_work_date, sanitize_work_time
+
+    assert sanitize_work_date("удобный день мастера") == ""
+    assert sanitize_work_date("Завтра") == "Завтра"
+    assert sanitize_work_time("с 11:00") == "10:00–13:00"
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "post_slot.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-slot", caller_id="c-slot")
+            await engine.process_turn("s-slot", "Комендантский проспект, дом 17 корпус 1. Живём вдвоём, работаем из дома.", deliver_immediately=True)
+            r_ord = await engine.process_turn(
+                "s-slot",
+                "Подходит, оформляйте. Курский Ростислав, 4 этаж, кв 13, +79211111111.",
+                deliver_immediately=True,
+            )
+            assert r_ord.ticket is not None
+            tid = r_ord.ticket.ticket_id
+            assert r_ord.ticket.order_fields.work_date == ""
+            assert r_ord.ticket.order_fields.work_time == ""
+
+            r_q1 = await engine.process_turn("s-slot", "А когда подъедет мастер?", deliver_immediately=True)
+            assert "10 до 21" in r_q1.reply_text
+            assert "попробую" not in r_q1.reply_text.casefold()
+            assert "после проверки" not in r_q1.reply_text.casefold()
+
+            r_q2 = await engine.process_turn("s-slot", "Я бы хотел пораньше. Как получится с 11:00?", deliver_immediately=True)
+            assert "попробую" not in r_q2.reply_text.casefold()
+            assert "после проверки" not in r_q2.reply_text.casefold()
+            assert r_q2.state.order_fields.work_time == "10:00–13:00"
+            assert "прийти с 11:00" in r_q2.state.order_fields.comment_for_installer
+
+            r_q3 = await engine.process_turn("s-slot", "Хмм, а с какого времени вы точно работаете?", deliver_immediately=True)
+            assert "10 до 21" in r_q3.reply_text
+            assert r_q3.reply_text != r_q2.reply_text
+
+            r_q4 = await engine.process_turn("s-slot", "Завтра подойдёт, спасибо.", deliver_immediately=True)
+            assert r_q4.ticket is not None and r_q4.ticket.ticket_id == tid
+            assert r_q4.state.order_fields.work_date == "Завтра"
+            assert r_q4.state.order_fields.work_time == "10:00–13:00"
+            assert "удобн" not in r_q4.reply_text.casefold()
+            assert storage._conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
+
+
+def test_regression_b2b_followup_does_not_create_duplicate_ticket(tmp_path):
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "b2b_nodup.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-b2b", caller_id="c-b2b")
+            r1 = await engine.process_turn(
+                "s-b2b",
+                "Здравствуйте, Марина. Я бы хотел подключить интернет в офисе для своей компании.",
+                deliver_immediately=True,
+            )
+            assert r1.ticket is not None
+            assert r1.ticket.ticket_type == TicketType.B2B
+            tid1 = r1.ticket.ticket_id
+
+            r2 = await engine.process_turn(
+                "s-b2b",
+                "А вы можете меня проконсультировать?",
+                deliver_immediately=True,
+            )
+            assert storage._conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
+            assert tid1 in r2.reply_text
+            assert r2.should_end_call is False
+
+            # Switching to residential internet opens NEW_CONNECTION flow cleanly
+            r3 = await engine.process_turn(
+                "s-b2b",
+                "Тогда давайте домой, Комендантский проспект, дом 17 корпус 1.",
+                deliver_immediately=True,
+            )
+            assert r3.state.intent == IntentType.NEW_CONNECTION
+            assert r3.state.address.status == BuildingStatus.READY
+            assert "подключён" in r3.reply_text.casefold()
         finally:
             storage.close()
 

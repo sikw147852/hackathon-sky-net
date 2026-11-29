@@ -30,16 +30,20 @@ from dialog.flows import (
     ABONEMENT_GUIDE_RU,
     CONSULTATIVE_TOPICS,
     GREETING_PHRASE,
+    INSTALLER_SCHEDULE_POLICY_RU,
     SPEED_GUIDE_RU,
     STATIC_POLICY_TOPICS,
     STATIC_QUESTIONS,
     address_key,
     build_abonement_explanation,
+    build_equipment_explanation,
     build_objection_reply,
+    build_payment_summary,
     build_price_objection_reply,
     build_resume_greeting,
     build_tariff_fit_reply,
     detect_objection_topics,
+    equipment_spoken_meta,
     find_cheaper_alternative,
     find_faster_alternative,
     format_missing_order_prompt,
@@ -51,7 +55,13 @@ from dialog.flows import (
     required_action,
     select_next_node,
 )
-from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract, is_explicit_submit
+from dialog.llm_client import (
+    OpenAICompatibleExtractor,
+    heuristic_extract,
+    is_explicit_submit,
+    sanitize_work_date,
+    sanitize_work_time,
+)
 from dialog.prompts import (
     BANNED_CLICHES,
     BANNED_MODEL_CODES_RE,
@@ -598,6 +608,16 @@ class MarinaDialogEngine:
         alt = ""
         if "abonement_explain" in objection_topics:
             alt = f"{build_abonement_explanation(active, followup=True)} Понятно объяснила?"
+        elif "large_flat_mesh" in objection_topics:
+            pay = build_payment_summary(state, self.catalog)
+            if pay and pay.get("equipment_items"):
+                it = pay["equipment_items"][0]
+                alt = (
+                    f"Да, это {it['modules_count']} связанных Wi-Fi модуля за {it['price_rub']} рублей "
+                    f"для уверенного сигнала в дальних комнатах, итого с тарифом {pay['total_due_on_connect_rub']} рублей. Добавить?"
+                )
+            else:
+                alt = build_equipment_explanation(state, self.catalog, user_asked_mesh=True) + " Добавить?"
         elif cheaper is not None and active is not None:
             alt = f"{build_price_objection_reply(state, active, cheaper, include_abonement_explain=False)} Какой вариант удобнее?"
         elif state.recommendations and state.recommendations.top_tariffs:
@@ -632,6 +652,7 @@ class MarinaDialogEngine:
         required_action_name: str | None = None,
         is_side_turn: bool = False,
         is_consultative_branch: bool = False,
+        existing_ticket: TicketRecord | None = None,
     ) -> str:
         """Select live LLM reply (1-call fast path or 2nd grounded call) with deterministic safety guardrails."""
         reply = draft_reply
@@ -684,6 +705,7 @@ class MarinaDialogEngine:
             asked_recorded_address=asked_recorded_address,
             required_action_name=action_name,
             is_consultative_branch=is_consultative_branch,
+            existing_ticket=existing_ticket,
         )
         candidate = await self.extractor.generate_reply(
             user_text=user_text,
@@ -971,8 +993,26 @@ class MarinaDialogEngine:
                 or extracted.requested_tariff_id
                 or extracted.budget_post_promo_max_rub is not None
             ):
+                if state.intent in (IntentType.TECH_SUPPORT, IntentType.BILLING, IntentType.B2B) and (
+                    extracted.raw_address
+                    or re.search(
+                        r"\b(?:домой|домашн\w*\s+интернет\w*|в\s+квартир\w*|на\s+дом)\b",
+                        clean_text.casefold().replace("ё", "е"),
+                    )
+                ):
+                    state.intent = IntentType.NEW_CONNECTION
                 state.ticket_id = None
                 state.conditions_confirmed = False
+            else:
+                return await self._handle_post_ticket_followup(
+                    ctx=ctx,
+                    state=state,
+                    session_id=session_id,
+                    clean_text=clean_text,
+                    extracted=extracted,
+                    objection_topics=objection_topics,
+                    deliver_immediately=deliver_immediately,
+                )
 
         # Handle mid-call connection checks ("Алло?", "Слышно?") without mutating dialog state
         has_actionable_facts = any([
@@ -1041,7 +1081,7 @@ class MarinaDialogEngine:
             state.intent = extracted.intent
 
         # Handle non-connection branches lightly (1-2 turns -> department queue ticket)
-        if state.intent in (IntentType.TECH_SUPPORT, IntentType.BILLING, IntentType.B2B):
+        if state.intent in (IntentType.TECH_SUPPORT, IntentType.BILLING, IntentType.B2B) and not state.ticket_id:
             self._merge_needs_and_fields(ctx, state, extracted, clean_text)
             ticket, draft_non_conn = self._handle_non_connection_branch(state, clean_text)
             reply = await self._finalize_spoken_reply(
@@ -1097,6 +1137,8 @@ class MarinaDialogEngine:
             )
         elif extracted.raw_address:
             parsed = resolve_spb_address(extracted.raw_address)
+            if not parsed.street.strip() and parsed.house.strip() and state.address.street.strip():
+                parsed = resolve_spb_address(f"{state.address.city}, {state.address.street}, {extracted.raw_address}")
             if parsed.street.strip():
                 same_as_verified = bool(
                     state.address.verified
@@ -1590,9 +1632,13 @@ class MarinaDialogEngine:
         if ext.flat:
             f.flat = ext.flat
         if ext.work_date:
-            f.work_date = ext.work_date
+            wdate = sanitize_work_date(ext.work_date)
+            if wdate:
+                f.work_date = wdate
         if ext.work_time:
-            f.work_time = ext.work_time
+            wtime = sanitize_work_time(ext.work_time)
+            if wtime:
+                f.work_time = wtime
         if ext.comment_for_installer:
             if f.comment_for_installer and ext.comment_for_installer not in f.comment_for_installer:
                 f.comment_for_installer = f"{f.comment_for_installer}; {ext.comment_for_installer}"
@@ -1856,6 +1902,324 @@ class MarinaDialogEngine:
         reply = f"Передала обращение {ticket.ticket_id} {dept}. Специалист скоро с вами свяжется."
         return ticket, reply
 
+    async def _handle_post_ticket_followup(
+        self,
+        *,
+        ctx: DialogRuntimeContext,
+        state: ConsultState,
+        session_id: str,
+        clean_text: str,
+        extracted: ExtractedTurn,
+        objection_topics: list[str],
+        deliver_immediately: bool,
+    ) -> DialogTurnResult:
+        """Handle post-ticket questions, slot updates, and B2B follow-ups without creating duplicate tickets."""
+        low = clean_text.casefold().replace("ё", "е")
+        existing_t = self.storage.get_ticket(state.ticket_id) if state.ticket_id else None
+
+        # Non-connection follow-ups (B2B / TECH_SUPPORT / BILLING): never create a duplicate ticket
+        if state.intent in (IntentType.B2B, IntentType.TECH_SUPPORT, IntentType.BILLING):
+            switch_to_home = bool(
+                re.search(
+                    r"\b(?:домой|домашн\w*\s+интернет\w*|в\s+квартир\w*|на\s+дом|обычн\w*\s+интернет\w*)\b",
+                    low,
+                )
+            )
+            if switch_to_home:
+                state.intent = IntentType.NEW_CONNECTION
+                state.ticket_id = None
+                state.conditions_confirmed = False
+                ctx.declined_non_ready_check = False
+                draft_home = "Хорошо, с радостью подберу интернет для дома. Назовите улицу и номер дома."
+                reply = await self._finalize_spoken_reply(
+                    ctx=ctx,
+                    state=state,
+                    user_text=clean_text,
+                    ext=extracted,
+                    draft_reply=draft_home,
+                    objection_topics=[],
+                    address_updated=False,
+                    address_reset=True,
+                    asked_recorded_address=False,
+                    allow_fast_path=False,
+                    require_post_promo=False,
+                    ticket=None,
+                    required_action_name="ask_address",
+                    is_side_turn=False,
+                    is_consultative_branch=True,
+                )
+                ctx.add_assistant_turn(reply)
+                if deliver_immediately:
+                    self.mark_reply_delivered(session_id, reply, 1.0)
+                self.storage.save_session_checkpoint(state, completed=False)
+                self._record_analytics(ctx)
+                return DialogTurnResult(session_id=session_id, reply_text=reply, state=state)
+
+            if state.intent == IntentType.B2B:
+                draft_non_conn = (
+                    f"По офисам и бизнес-тарифам консультирует отдельный менеджер, обращение {state.ticket_id} уже у него. "
+                    "Если нужен домашний интернет в квартиру, могу подобрать сейчас."
+                )
+            elif state.intent == IntentType.BILLING:
+                draft_non_conn = (
+                    f"Обращение {state.ticket_id} уже в отделе расчётов, специалист скоро свяжется. "
+                    "Если нужен домашний интернет на новый адрес, могу подобрать сейчас."
+                )
+            else:
+                draft_non_conn = (
+                    f"Обращение {state.ticket_id} уже в службе поддержки, специалист скоро свяжется. "
+                    "Могу ещё чем-то помочь?"
+                )
+            reply = await self._finalize_spoken_reply(
+                ctx=ctx,
+                state=state,
+                user_text=clean_text,
+                ext=extracted,
+                draft_reply=draft_non_conn,
+                objection_topics=objection_topics,
+                address_updated=False,
+                address_reset=False,
+                asked_recorded_address=False,
+                allow_fast_path=False,
+                require_post_promo=False,
+                ticket=None,
+                required_action_name="close",
+                is_side_turn=False,
+                is_consultative_branch=True,
+                existing_ticket=existing_t,
+            )
+            ctx.add_assistant_turn(reply)
+            if deliver_immediately:
+                self.mark_reply_delivered(session_id, reply, 1.0)
+            audit_nc = self.auditor.audit(ctx, self.catalog, existing_t)
+            self._record_analytics(ctx, ticket=existing_t, audit=audit_nc)
+            return DialogTurnResult(
+                session_id=session_id,
+                reply_text=reply,
+                state=state,
+                ticket=existing_t,
+                audit=audit_nc,
+                should_end_call=False,
+            )
+
+        # ORDER / ADDRESS_CHECK / PLANNED_LEAD post-ticket updates & follow-up questions
+        f = state.order_fields
+        prev_snapshot = (
+            f.work_date,
+            f.work_time,
+            f.comment_for_installer,
+            f.floor,
+            f.flat,
+            f.first_name,
+            f.last_name,
+            f.phone,
+        )
+        prev_time = f.work_time
+        prev_date = f.work_date
+        self._merge_needs_and_fields(ctx, state, extracted, clean_text)
+
+        # If caller confirms a previously offered interval without repeating hours, adopt offered interval
+        if (
+            not f.work_time
+            and "?" not in clean_text
+            and re.search(r"\b(?:да|подойд[её]т|подходит|записыва\w*|давайте|хорошо|окей|ок)\b", low)
+        ):
+            last_ai = ctx.last_completed_assistant_text().casefold().replace("ё", "е")
+            if "с 10 до 13" in last_ai or "с 11" in last_ai or "с одиннадцат" in last_ai:
+                f.work_time = "10:00–13:00"
+            elif "с 13 до 17" in last_ai:
+                f.work_time = "13:00–17:00"
+            elif "с 17 до 21" in last_ai:
+                f.work_time = "17:00–21:00"
+
+        after_snapshot = (
+            f.work_date,
+            f.work_time,
+            f.comment_for_installer,
+            f.floor,
+            f.flat,
+            f.first_name,
+            f.last_name,
+            f.phone,
+        )
+        fields_updated = after_snapshot != prev_snapshot
+
+        if fields_updated:
+            updated_t = (
+                self.storage.update_ticket(
+                    state.ticket_id,
+                    order_fields=state.order_fields,
+                    address=state.address,
+                )
+                or existing_t
+            )
+            if updated_t is not None and updated_t.ticket_type == TicketType.ORDER:
+                day_str = (
+                    f.work_date.lower()
+                    if f.work_date in ("Сегодня", "Завтра", "Послезавтра", "Выходные", "Будни", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
+                    else f.work_date
+                )
+                pass_ticket: TicketRecord | None = updated_t
+                consult_upd = False
+                if f.work_date and f.work_time:
+                    draft_upd = format_order_closing_reply(state, updated_t, self.catalog)
+                elif f.work_time and not f.work_date:
+                    note_part = " с пометкой прийти с 11 часов" if "прийти с 11" in f.comment_for_installer else ""
+                    if prev_time != f.work_time and "?" in clean_text:
+                        pass_ticket = None
+                        consult_upd = True
+                        draft_upd = (
+                            f"По заявке {state.ticket_id} подойдёт интервал с 10 до 13{note_part}. "
+                            "На какой день оформить?"
+                        )
+                    else:
+                        draft_upd = (
+                            f"Записала в заявку {state.ticket_id} интервал {f.work_time}{note_part}. "
+                            "Нужен паспорт, наличные не нужны. На какой день оформить?"
+                        )
+                elif f.work_date and not f.work_time:
+                    draft_upd = (
+                        f"Записала заявку {state.ticket_id} на {day_str}. "
+                        "Какой интервал удобнее: с 10 до 13, с 13 до 17 или с 17 до 21? Нужен паспорт, наличные не нужны."
+                    )
+                else:
+                    draft_upd = format_order_closing_reply(state, updated_t, self.catalog)
+
+                reply = await self._finalize_spoken_reply(
+                    ctx=ctx,
+                    state=state,
+                    user_text=clean_text,
+                    ext=extracted,
+                    draft_reply=draft_upd,
+                    objection_topics=objection_topics,
+                    address_updated=False,
+                    address_reset=False,
+                    asked_recorded_address=False,
+                    allow_fast_path=False,
+                    require_post_promo=False,
+                    ticket=pass_ticket,
+                    required_action_name="close",
+                    is_side_turn=False,
+                    is_consultative_branch=consult_upd,
+                    existing_ticket=updated_t,
+                )
+            else:
+                draft_upd = (
+                    format_order_closing_reply(state, updated_t, self.catalog)
+                    if updated_t is not None
+                    else f"Обновила данные по обращению {state.ticket_id}."
+                )
+                reply = await self._finalize_spoken_reply(
+                    ctx=ctx,
+                    state=state,
+                    user_text=clean_text,
+                    ext=extracted,
+                    draft_reply=draft_upd,
+                    objection_topics=objection_topics,
+                    address_updated=False,
+                    address_reset=False,
+                    asked_recorded_address=False,
+                    allow_fast_path=False,
+                    require_post_promo=False,
+                    ticket=updated_t,
+                    required_action_name="close",
+                    is_side_turn=False,
+                    is_consultative_branch=False,
+                    existing_ticket=updated_t,
+                )
+            ctx.add_assistant_turn(reply)
+            if deliver_immediately:
+                self.mark_reply_delivered(session_id, reply, 1.0)
+            audit_upd = self.auditor.audit(ctx, self.catalog, updated_t)
+            self._mark_checkpoints_completed(ctx, state.session_id, state.caller_id)
+            self._record_analytics(ctx, ticket=updated_t, audit=audit_upd)
+            return DialogTurnResult(
+                session_id=session_id,
+                reply_text=reply,
+                state=state,
+                ticket=updated_t,
+                audit=audit_upd,
+                should_end_call=False,
+            )
+
+        # Pure post-ticket question (schedule, payment total, equipment, exact confirmation)
+        is_schedule_q = bool(
+            re.search(
+                r"\b(?:мастер\w*|монтажник\w*|когда|время|во\s+сколько|пораньше|попозже|подъед\w*|приед\w*|"
+                r"работа\w*|график\w*|слот\w*|интервал\w*|попробу\w*|точно\s+получит\w*|получит\w*)\b",
+                low,
+            )
+        )
+        is_payment_q = bool(
+            re.search(
+                r"\b(?:скольк\w*|цен\w*|стоим\w*|итог\w*|плат\w*|оплат\w*|рубл\w*|тариф|роутер|модул\w*)\b",
+                low,
+            )
+        )
+        day_str = (
+            f.work_date.lower()
+            if f.work_date in ("Сегодня", "Завтра", "Послезавтра", "Выходные", "Будни", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
+            else f.work_date
+        )
+        if existing_t is not None and existing_t.ticket_type == TicketType.ORDER and is_schedule_q:
+            if f.work_date and f.work_time:
+                draft_q = f"По заявке {state.ticket_id} мастер записан {day_str} на интервал {f.work_time}."
+            elif f.work_time:
+                draft_q = (
+                    f"В заявке {state.ticket_id} уже записан интервал {f.work_time}. "
+                    "Мастера работают с 10 до 21 часа. На какой день оформить?"
+                )
+            elif f.work_date:
+                draft_q = (
+                    f"Заявка {state.ticket_id} оформлена на {day_str}. "
+                    "Доступны интервалы с 10 до 13, с 13 до 17 или с 17 до 21. Какой удобнее?"
+                )
+            else:
+                draft_q = (
+                    "Монтажники работают с 10 до 21 часа: интервалы с 10 до 13, "
+                    "с 13 до 17 или с 17 до 21. Какой день и интервал записать?"
+                )
+        elif is_payment_q:
+            payment = build_payment_summary(state, self.catalog)
+            if payment is not None:
+                draft_q = f"{payment['spoken_total_summary']} Оплата через личный кабинет, наличные не нужны."
+            else:
+                draft_q = "Оплата проходит через личный кабинет, наличные мастер не берёт."
+        else:
+            draft_q = f"Заявка {state.ticket_id} зафиксирована. Подсказать по времени визита мастера или сумме подключения?"
+
+        reply = await self._finalize_spoken_reply(
+            ctx=ctx,
+            state=state,
+            user_text=clean_text,
+            ext=extracted,
+            draft_reply=draft_q,
+            objection_topics=objection_topics,
+            address_updated=False,
+            address_reset=False,
+            asked_recorded_address=False,
+            allow_fast_path=False,
+            require_post_promo=False,
+            ticket=None,
+            required_action_name="close",
+            is_side_turn=False,
+            is_consultative_branch=True,
+            existing_ticket=existing_t,
+        )
+        ctx.add_assistant_turn(reply)
+        if deliver_immediately:
+            self.mark_reply_delivered(session_id, reply, 1.0)
+        audit_q = self.auditor.audit(ctx, self.catalog, existing_t)
+        self._record_analytics(ctx, ticket=existing_t, audit=audit_q)
+        return DialogTurnResult(
+            session_id=session_id,
+            reply_text=reply,
+            state=state,
+            ticket=existing_t,
+            audit=audit_q,
+            should_end_call=False,
+        )
+
     def _build_current_step_reply(
         self,
         ctx: DialogRuntimeContext,
@@ -1870,7 +2234,7 @@ class MarinaDialogEngine:
     ) -> tuple[str, bool]:
         """Build concise offline deterministic draft reply (1 step per turn) without mutating delivery flags."""
         if ticket is not None:
-            return format_order_closing_reply(state, ticket), True
+            return format_order_closing_reply(state, ticket, self.catalog), True
 
         if asked_recorded_address:
             if state.address.normalized_label:
@@ -1893,7 +2257,11 @@ class MarinaDialogEngine:
             return STATIC_QUESTIONS["ask_address"], True
 
         if state.node == DialogNode.CONFIRM_AND_SLOT and state.conditions_confirmed:
-            return format_missing_order_prompt(state), True
+            return format_missing_order_prompt(
+                state,
+                self.catalog,
+                include_payment_summary=(not ctx.asked_order_fields),
+            ), True
 
         cov = state.coverage
         if cov and cov.status == BuildingStatus.UNKNOWN:
@@ -1913,15 +2281,43 @@ class MarinaDialogEngine:
         faster = find_faster_alternative(bundle, active_tariff)
         non_post_topics = [t for t in objection_topics if t != "post_promo"]
 
-        def _short_tail(top_tariff: ScoredTariff | None) -> str:
+        def _short_tail(top_tariff: ScoredTariff | None, *, compact: bool = False) -> str:
             if bundle.router_warning:
                 return "Старый роутер урежет скорость до сотни, нужен гигабитный. Подойдёт?"
+            rec_wifi_large = next(
+                (
+                    eq
+                    for eq in bundle.equipment
+                    if eq.needed == "RECOMMENDED"
+                    and eq.category.value == "wifi_large_flat"
+                    and eq.category.value not in ctx.declined_equipment
+                ),
+                None,
+            )
+            rec_wifi = next(
+                (
+                    eq
+                    for eq in bundle.equipment
+                    if eq.needed == "RECOMMENDED"
+                    and eq.category.value == "wifi"
+                    and eq.category.value not in ctx.declined_equipment
+                ),
+                None,
+            )
+            if not compact and state.needs.has_own_router is False and rec_wifi_large is not None:
+                meta = equipment_spoken_meta(rec_wifi_large.device_id, rec_wifi_large.model_name, rec_wifi_large.price_rub)
+                return f"Добавить комплект из {meta['modules_count']} модулей за {rec_wifi_large.price_rub} рублей?"
+            if not compact and state.needs.has_own_router is False and rec_wifi is not None:
+                return f"Добавить наш гигабитный роутер за {rec_wifi.price_rub} рублей?"
             if (
                 top_tariff is not None
                 and top_tariff.speed_mbps >= 400
                 and state.needs.has_own_router is None
                 and not ctx.asked_router_question
             ):
+                if not compact and rec_wifi_large is not None:
+                    meta = equipment_spoken_meta(rec_wifi_large.device_id, rec_wifi_large.model_name, rec_wifi_large.price_rub)
+                    return f"Роутер свой или добавить комплект из {meta['modules_count']} модулей за {rec_wifi_large.price_rub} рублей?"
                 return STATIC_QUESTIONS["ask_router_high_speed"]
             if ctx.flat_had_previous_contract and ctx.cable_present is None and not ctx.asked_cable_question:
                 return STATIC_QUESTIONS["ask_cable_left"]
@@ -1934,8 +2330,22 @@ class MarinaDialogEngine:
                 return STATIC_QUESTIONS["ask_cable_left"]
             return "Оформляем заявку?"
 
-        # Consultative branches after initial tariff pitch (abonement explain, price objection, why-fit, speed switch)
+        # Consultative branches after initial tariff pitch (abonement explain, price objection, why-fit, speed switch, Wi-Fi modules)
         if ctx.presented_tariffs and bundle.top_tariffs:
+            if "large_flat_mesh" in objection_topics:
+                followup_mesh = "large_flat_mesh" in ctx.handled_objections
+                ctx.handled_objections.add("large_flat_mesh")
+                if followup_mesh:
+                    pay = build_payment_summary(state, self.catalog)
+                    if pay and pay.get("equipment_items"):
+                        it = pay["equipment_items"][0]
+                        return (
+                            f"Да, это {it['modules_count']} связанных Wi-Fi модуля за {it['price_rub']} рублей "
+                            f"для стабильного сигнала во всех комнатах, итого {pay['total_due_on_connect_rub']} рублей. Добавить?"
+                        ), True
+                asked_mesh = bool(re.search(r"\b(?:mesh|м[еэ]ш\w*)\b", ext.reply or "", re.I) or "mesh" in ctx.all_objections_seen or "large_flat_mesh" in objection_topics)
+                draft = build_equipment_explanation(state, self.catalog, user_asked_mesh=asked_mesh)
+                return (draft if "?" in draft else f"{draft} Добавить к заявке?"), True
             if "abonement_explain" in objection_topics and "price_too_high" in objection_topics:
                 draft = build_price_objection_reply(
                     state, active_tariff, cheaper, include_abonement_explain=True
@@ -2024,6 +2434,17 @@ class MarinaDialogEngine:
             ext.requested_tariff_id or not ctx.presented_tariffs
         ):
             chk = bundle.requested_tariff_check
+            if chk.verdict_code == "FITS_WITH_HEADROOM":
+                target = active_tariff or (bundle.top_tariffs[0] if bundle.top_tariffs else None)
+                if target is not None:
+                    pitch = format_spoken_tariff_summary(
+                        target,
+                        include_post_promo=True,
+                        stay_months=state.needs.stay_months,
+                        needs=state.needs,
+                    )
+                    return f"С запасом подойдёт {pitch} {_short_tail(target)}".strip(), True
+                return f"{chk.requested_tariff_name} подойдёт с запасом. {_short_tail(target)}".strip(), True
             if chk.verdict_code == "UNAVAILABLE_AT_ADDRESS":
                 verdict_line = f"{chk.requested_tariff_name} по адресу недоступен."
             elif chk.verdict_code == "UNDERPOWERED":
@@ -2032,7 +2453,7 @@ class MarinaDialogEngine:
                 verdict_line = f"{chk.requested_tariff_name} после акции выйдет дороже бюджета."
             else:
                 verdict_line = f"{chk.requested_tariff_name} подойдёт с запасом."
-            target = chk.better_alternative or (bundle.top_tariffs[0] if bundle.top_tariffs else None)
+            target = chk.better_alternative or active_tariff or (bundle.top_tariffs[0] if bundle.top_tariffs else None)
             parts = [verdict_line]
             if target is not None:
                 parts.append(
@@ -2043,7 +2464,7 @@ class MarinaDialogEngine:
                         needs=state.needs,
                     )
                 )
-            parts.append(_short_tail(target))
+            parts.append(_short_tail(target, compact=True))
             return " ".join(parts).strip(), True
 
         # Main recommendation presentation (1 tariff per turn)
@@ -2083,6 +2504,7 @@ class MarinaDialogEngine:
         asked_recorded_address: bool = False,
         required_action_name: str | None = None,
         is_consultative_branch: bool = False,
+        existing_ticket: TicketRecord | None = None,
     ) -> dict[str, Any]:
         action_val = required_action_name or required_action(state, ctx)
         res: dict[str, Any] = {
@@ -2161,12 +2583,15 @@ class MarinaDialogEngine:
                 }
             res["abonement_guide"] = ABONEMENT_GUIDE_RU
             res["speed_guide"] = SPEED_GUIDE_RU
+            payment = build_payment_summary(state, self.catalog)
+            if payment is not None:
+                res["payment_summary"] = payment
             res["equipment"] = [
                 {
+                    **equipment_spoken_meta(eq.device_id, eq.model_name, eq.price_rub, eq.spoken_description),
                     "category": eq.category.value,
                     "needed": eq.needed,
-                    "spoken_description": eq.spoken_description,
-                    "price_rub": eq.price_rub,
+                    "spoken_description": re.sub(r"\bMesh-?", "Wi-Fi ", eq.spoken_description, flags=re.I),
                     "installment_monthly_rub": eq.installment_monthly_rub,
                     "human_reason": eq.human_reason,
                 }
@@ -2180,12 +2605,30 @@ class MarinaDialogEngine:
                     "verdict": state.recommendations.requested_tariff_check.verdict_code,
                     "explanation": state.recommendations.requested_tariff_check.spoken_explanation,
                 }
+        if (
+            state.node in (DialogNode.CONFIRM_AND_SLOT, DialogNode.EXIT)
+            or "uk_schedule" in objection_topics
+            or state.ticket_id is not None
+            or existing_ticket is not None
+        ):
+            res["installer_schedule_policy"] = INSTALLER_SCHEDULE_POLICY_RU
+        if existing_ticket is not None:
+            res["existing_ticket"] = {
+                "ticket_id": existing_ticket.ticket_id,
+                "ticket_type": existing_ticket.ticket_type.value,
+                "total_due_on_connect_rub": state.order_fields.total_due_on_connect_rub,
+                "work_date": state.order_fields.work_date,
+                "work_time": state.order_fields.work_time,
+                "comment_for_installer": state.order_fields.comment_for_installer,
+            }
         if ticket is not None:
+            pay_ticket = build_payment_summary(state, self.catalog)
             res["ticket"] = {
                 "ticket_id": ticket.ticket_id,
                 "ticket_type": ticket.ticket_type.value,
                 "agreement_status": ticket.agreement_status.value,
                 "total_due_on_connect_rub": state.order_fields.total_due_on_connect_rub,
+                "closing_payment_note": pay_ticket["closing_payment_note"] if pay_ticket else "",
                 "work_date": state.order_fields.work_date,
                 "work_time": state.order_fields.work_time,
             }
@@ -2271,12 +2714,21 @@ class MarinaDialogEngine:
                 )
             )
 
-        if ticket is not None or state.node == DialogNode.EXIT or act == "close":
+        if ticket is not None:
             reply_kind = "closing"
         elif act == "present_tariff":
             reply_kind = "tariff_pitch"
         elif is_consultative_branch:
             reply_kind = "consult"
+        elif state.node == DialogNode.EXIT or act == "close":
+            reply_kind = "closing"
+        elif (
+            act == "ask_contacts"
+            and state.address.status == BuildingStatus.READY
+            and state.recommendations is not None
+            and (ctx is None or not ctx.asked_order_fields)
+        ):
+            reply_kind = "tariff_pitch"
         elif (
             must_mention_post
             or state.node == DialogNode.RECOMMEND_COMPARE
@@ -2307,12 +2759,20 @@ class MarinaDialogEngine:
             return False, budget_reason
 
         low = reply.casefold().replace("ё", "е")
+        compact_digits = re.sub(r"(?<=\d)[\s\u00a0]+(?=\d)", "", low)
         if TY_FORMAL_RE.search(reply):
             return False, "informal_ty"
         if BANNED_MODEL_CODES_RE.search(reply):
             return False, "banned_model_code"
+        if re.search(r"\bmesh\b", reply, re.I):
+            return False, "raw_mesh_jargon"
         if any(c in low for c in BANNED_CLICHES):
             return False, "banned_cliche"
+        if state.address.status == BuildingStatus.READY and (
+            state.ticket_id is not None or state.node in (DialogNode.CONFIRM_AND_SLOT, DialogNode.EXIT)
+        ):
+            if re.search(r"\b(?:попробую|попробуем|скажут\s+после\s+проверки)\b", low):
+                return False, "hedging_on_installer_slot"
 
         if ctx is not None:
             prev_text = ctx.last_completed_assistant_text()
@@ -2330,6 +2790,13 @@ class MarinaDialogEngine:
             if ticket.ticket_type == TicketType.ORDER:
                 if "паспорт" not in low or ("наличн" not in low and "личн" not in low):
                     return False, "missing_order_arrival_memo"
+                if (
+                    any(d in ("deco_m4_2pack", "deco_m4_3pack", "cudy_m3000") for d in state.order_fields.selected_device_ids)
+                    and state.order_fields.total_due_on_connect_rub is not None
+                ):
+                    tot_s = str(state.order_fields.total_due_on_connect_rub)
+                    if tot_s not in compact_digits:
+                        return False, "missing_total_due_on_connect"
 
         if state.coverage is not None and state.address.status in (
             BuildingStatus.UNKNOWN,
@@ -2356,8 +2823,20 @@ class MarinaDialogEngine:
                 cands = list(state.recommendations.all_scored_tariffs or state.recommendations.top_tariffs)
                 if state.recommendations.requested_tariff_check and state.recommendations.requested_tariff_check.better_alternative:
                     cands.append(state.recommendations.requested_tariff_check.better_alternative)
-                if not _reply_mentions_tariff(reply, cands):
+                mentioned_ids = _reply_mentions_tariff(reply, cands)
+                if not mentioned_ids:
                     return False, "missing_tariff_name"
+                if not (ctx and ctx.presented_tariffs and ext and ext.asks_post_promo):
+                    mentioned_promos = [t for t in cands if t.tariff_id in mentioned_ids and t.is_promo and t.price.promo_monthly_rub]
+                    if mentioned_promos:
+                        has_promo_price = any(
+                            str(t.price.promo_monthly_rub) in compact_digits
+                            or (t.price.activation_deposit_rub is not None and str(t.price.activation_deposit_rub) in compact_digits)
+                            or any(w in low for w in ("триста", "пятьсот"))
+                            for t in mentioned_promos
+                        )
+                        if not has_promo_price:
+                            return False, "missing_promo_price_disclosure"
                 if not any(k in low for k in ("после акции", "абонемент", "без акции", "после промо")):
                     return False, "missing_post_promo_disclosure"
                 if "?" not in reply:
@@ -2366,7 +2845,7 @@ class MarinaDialogEngine:
                 if (
                     not is_consultative_branch
                     and (ctx is None or not ctx.asked_router_question)
-                    and (not any(k in low for k in ("роутер", "wi-fi", "вай-фай", "маршрутизатор")) or "?" not in reply)
+                    and (not any(k in low for k in ("роутер", "wi-fi", "вай-фай", "маршрутизатор", "модул")) or "?" not in reply)
                 ):
                     return False, "missing_router_question"
             elif act == "ask_contacts":

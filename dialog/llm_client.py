@@ -230,6 +230,87 @@ def _normalize_ru_phone(raw_phone: str) -> str:
     return ""
 
 
+_WORK_DATE_PLACEHOLDER_RE = re.compile(
+    r"\b(?:удобн\w*|любо[йем]\w*|мастер\w*|слот\w*|визит\w*|скоро|позже|попроб\w*|проверк\w*)\b",
+    re.I,
+)
+_WORK_DATE_VALID_RE = re.compile(
+    r"\b(?:сегодня|завтра|послезавтра|будн\w*|выходн\w*|"
+    r"понедельник\w*|вторник\w*|сред[ауеы]?|четверг\w*|пятниц[ауеы]?|суббот[ауеы]?|воскресень[еяю]?|"
+    r"(?:на\s+)?(?:эт\w+|следующ\w+)\s+недел\w*|"
+    r"\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{2}(?:\.\d{2,4})?|"
+    r"\d{1,2}\s+(?:январ\w*|феврал\w*|март\w*|апрел\w*|ма[яйею]|июн\w*|июл\w*|август\w*|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*))\b",
+    re.I,
+)
+
+
+def sanitize_work_date(raw: str | None) -> str:
+    """Keep only concrete day/date values and reject placeholder strings like 'удобный день мастера'."""
+    text = " ".join(str(raw or "").strip().split())
+    if not text:
+        return ""
+    low = text.casefold().replace("ё", "е")
+    if _WORK_DATE_VALID_RE.search(low):
+        # Extract concise normalized day if wrapped in placeholder fluff
+        for canon, pat in (
+            ("Послезавтра", r"\bпослезавтра\b"),
+            ("Сегодня", r"\bсегодня\b"),
+            ("Завтра", r"\bзавтра\b"),
+            ("Выходные", r"\bвыходн\w*\b"),
+            ("Будни", r"\bбудн\w*\b"),
+        ):
+            if re.search(pat, low):
+                return canon
+        if _WORK_DATE_PLACEHOLDER_RE.search(low):
+            m = _WORK_DATE_VALID_RE.search(low)
+            return m.group(0).strip() if m else ""
+        return text
+    if _WORK_DATE_PLACEHOLDER_RE.search(low):
+        return ""
+    return ""
+
+
+def _hour_to_canonical_slot(hour: int) -> str:
+    if 9 <= hour <= 12:
+        return "10:00–13:00"
+    if 13 <= hour <= 16:
+        return "13:00–17:00"
+    if 17 <= hour <= 20:
+        return "17:00–21:00"
+    return ""
+
+
+def sanitize_work_time(raw: str | None) -> str:
+    """Normalize valid SkyNet installer intervals (10:00–21:00) and reject vague placeholders."""
+    text = " ".join(str(raw or "").strip().split())
+    if not text:
+        return ""
+    low = text.casefold().replace("ё", "е")
+    if m := re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(?:до|[-–—])\s*(\d{1,2})(?::(\d{2}))?\b", low):
+        h1, m1 = int(m.group(1)), m.group(2) or "00"
+        h2, m2 = int(m.group(3)), m.group(4) or "00"
+        if 8 <= h1 <= 21 and h1 < h2 <= 22:
+            return f"{h1:02d}:{m1}–{h2:02d}:{m2}"
+    if m := re.search(r"\bпосле\s*(\d{1,2})(?::\d{2})?\b", low):
+        h = int(m.group(1))
+        if 10 <= h <= 20:
+            return f"{h:02d}:00–21:00"
+    if re.search(r"\b(?:утром|первая\s+половина|до\s+обеда)\b", low):
+        return "10:00–13:00"
+    if re.search(r"\b(?:днем|после\s+обеда)\b", low):
+        return "13:00–17:00"
+    if re.search(r"\b(?:вечером|после\s+работы)\b", low):
+        return "17:00–21:00"
+    if _WORK_DATE_PLACEHOLDER_RE.search(low) and not re.search(r"\d", low):
+        return ""
+    if m := re.search(r"\b(?:с|к|в|около)?\s*(\d{1,2})(?::(\d{2}))?(?:\s*час\w*)?\b", low):
+        h = int(m.group(1))
+        slot = _hour_to_canonical_slot(h)
+        if slot:
+            return slot
+    return ""
+
+
 def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
     """Zero-latency offline NLU fallback for deterministic tests and API-less runs."""
     raw = str(user_text or "").strip()
@@ -288,12 +369,29 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
     )
     has_street_hint = has_concrete_street_cue or has_city_with_house
     if has_street_hint and (has_concrete_street_cue or not turn.address_rejected):
-        turn.raw_address = " ".join(addr_probe_raw.split())
+        cand_addr = " ".join(addr_probe_raw.split())
+        if "," in cand_addr:
+            addr_parts = [p.strip() for p in cand_addr.split(",") if p.strip()]
+            first_hint_idx = next(
+                (idx for idx, part in enumerate(addr_parts) if _STREET_HINT_RE.search(part.casefold().replace("ё", "е"))),
+                None,
+            )
+            if first_hint_idx is not None and first_hint_idx > 0:
+                trimmed = ", ".join(addr_parts[first_hint_idx:])
+                if resolve_spb_address(trimmed).street.strip():
+                    cand_addr = trimmed
+        turn.raw_address = cand_addr
     elif state.address.street and not state.address.house and re.search(r"\b(?:дом\s*)?\d{1,4}[а-яa-z]?\b", addr_probe_low) and not re.search(
         r"\b(?:этаж|кв|кварт|рубл|₽|мегабит|мбит|человек|комнат|месяц|тариф)\b",
         addr_probe_low,
     ):
         turn.raw_address = f"{state.address.street} {addr_probe_raw.strip()}"
+    elif (
+        state.address.street
+        and re.search(r"\b(?:дом|д\.?)\s*\d{1,4}[а-яa-z]?\b", addr_probe_low)
+        and not re.search(r"\b(?:этаж|кв|кварт|рубл|₽|мегабит|мбит|человек|комнат|месяц|тариф)\b", addr_probe_low)
+    ):
+        turn.raw_address = f"{state.address.street}, {addr_probe_raw.strip()}"
     elif corpus_upd and state.address.street and state.address.house:
         turn.corpus_only = corpus_upd
 
@@ -496,6 +594,17 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         h = int(m.group(1))
         if 10 <= h <= 20:
             turn.work_time = f"{h:02d}:00–21:00"
+    elif (
+        re.search(r"\b(?:мастер|время|слот|пораньше|попозже|подъед\w*|приед\w*|получит\w*|график\w*|работа\w*|\d{1,2}:00|\d{1,2}\s*час\w*)\b", low)
+        or state.node in (DialogNode.CONFIRM_AND_SLOT, DialogNode.EXIT)
+    ) and not re.search(r"\b(?:дом|корп|подъезд|улиц|человек|устройств|комнат|этаж|кв|кварт|рубл|₽|мегабит|мбит|лет|года|год)\b", low):
+        if m := re.search(r"\b(?:с|к|в|около)\s*(\d{1,2})(?::(\d{2}))?(?:\s*час\w*)?\b", low):
+            h = int(m.group(1))
+            slot = _hour_to_canonical_slot(h)
+            if slot:
+                turn.work_time = slot
+                if h not in (10, 13, 17):
+                    turn.comment_for_installer = f"прийти с {h:02d}:00"
 
     if re.search(r"\bпослезавтра\b", low):
         turn.work_date = "Послезавтра"
@@ -556,7 +665,8 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
     if m := re.search(r"\bкомментарий(?:\s+для\s+монтажника)?\s*[:\-]\s*(.+)$", raw, re.I):
         comment_parts.append(m.group(1).strip())
     if comment_parts:
-        turn.comment_for_installer = "; ".join(dict.fromkeys(comment_parts))
+        merged_comments = ([turn.comment_for_installer] if turn.comment_for_installer else []) + comment_parts
+        turn.comment_for_installer = "; ".join(dict.fromkeys(merged_comments))
 
     # Rejection / hesitation vs explicit/soft confirmation
     if re.search(r"\b(?:дорого\w*|не\s+подходит|не\s+устраивает)\b", low) or (
@@ -664,6 +774,14 @@ def _coerce_extracted_payload(payload: dict[str, Any]) -> dict[str, Any]:
             norm = _normalize_ru_phone(str(v))
             if norm:
                 out[k] = norm
+        elif k == "work_date":
+            s_val = sanitize_work_date(str(v))
+            if s_val:
+                out[k] = s_val
+        elif k == "work_time":
+            s_val = sanitize_work_time(str(v))
+            if s_val:
+                out[k] = s_val
         else:
             if isinstance(v, bool):
                 continue
@@ -1192,6 +1310,14 @@ class OpenAICompatibleExtractor:
                     merged["confirm_order"] = True
                 if heur.address_rejected and not heur_has_full_addr and not _ADDRESS_REJECT_FALSE_POS_RE.search(user_text.casefold()):
                     merged["address_rejected"] = True
+                low_u = user_text.casefold().replace("ё", "е")
+                if not heur.work_date and not _WORK_DATE_VALID_RE.search(low_u):
+                    merged.pop("work_date", None)
+                if not heur.work_time and not re.search(
+                    r"\b(?:утром|днем|вечером|перв\w+\s+половин\w*|после\s+обеда|после\s+работы|после\s+\d{1,2}|\d{1,2}(?::\d{2})?(?:\s*час\w*)?)\b",
+                    low_u,
+                ):
+                    merged.pop("work_time", None)
                 try:
                     return ExtractedTurn.model_validate(merged)
                 except Exception:
