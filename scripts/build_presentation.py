@@ -417,7 +417,7 @@ def prepare_ppt_video_and_poster(
     work_dir: Path,
     poster_ts: float = 22.0,
 ) -> tuple[Path, Path | None, int]:
-    """Transcode MP4 to 1080p H.264 Main@4.1 yuv420p bt709 +faststart under budget & extract 1080p poster."""
+    """Transcode MP4 to 720p H.264 Main@4.1 yuv420p bt709 +faststart for Slide 4 slot & extract 1080p poster."""
     ffmpeg_info = _find_media_tool("ffmpeg")
     if ffmpeg_info is None:
         return video_path, None, 58666
@@ -434,6 +434,8 @@ def prepare_ppt_video_and_poster(
                 "-y",
                 "-i",
                 str(video_path),
+                "-vf",
+                "scale=1280:720:flags=lanczos",
                 "-c:v",
                 "libx264",
                 "-profile:v",
@@ -461,7 +463,7 @@ def prepare_ppt_video_and_poster(
                 "-c:a",
                 "aac",
                 "-b:a",
-                "128k",
+                "96k",
                 "-ar",
                 "48000",
                 "-ac",
@@ -474,10 +476,12 @@ def prepare_ppt_video_and_poster(
             stderr=subprocess.DEVNULL,
         )
 
-    # Full 1080p CRF 24 keeps razor-sharp UI demo while fitting cleanly inside 20 MB total PPTX
-    _encode(24)
-    if compat_mp4.stat().st_size > 15_500_000:
-        _encode(26)
+    # Native 720p matches Slide 4 window (1312x738) and keeps PPTX + standalone MP4 combined <= 20 MB
+    _encode(25)
+    if compat_mp4.stat().st_size > 7_000_000:
+        _encode(27)
+    if compat_mp4.stat().st_size > 7_800_000:
+        _encode(29)
 
     # Full 1080p representative poster frame (no downscale)
     subprocess.run(
