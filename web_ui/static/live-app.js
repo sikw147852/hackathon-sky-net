@@ -753,6 +753,8 @@ function renderFlags(snap) {
 
 const prevTariffWidths = new Map();
 let lastTariffSignature = "";
+let prevTariffLeaderName = "";
+let prevTariffScenarioId = null;
 
 function renderTariffs(snap) {
   const t = snap.tariffs;
@@ -762,20 +764,36 @@ function renderTariffs(snap) {
 
   if (t.mode === "notice") {
     prevTariffWidths.clear();
+    prevTariffLeaderName = "";
+    prevTariffScenarioId = snap.id;
     el.tariffBody.innerHTML = `<div class="tariff-notice is-entering">${escapeHtml(t.text)}</div>`;
     return;
   }
 
-  const pctMap = { 5: 92, 4: 78, 3: 54, 2: 34, 1: 20 };
-  const wordMap = { 5: "Идеально", 4: "Подходит", 3: "Средне", 2: "Слабее", 1: "Лишнее" };
+  const pctMap = { 5: 92, 4: 74, 3: 56, 2: 32, 1: 20 };
+  const wordMap = { 5: "Оптимально", 4: "Подходит", 3: "Альтернатива", 2: "Слабее", 1: "Избыточно" };
 
   function rowHtml(item, isLeader) {
-    const targetPct = pctMap[item.bars] || 20;
+    const targetPct = Number.isFinite(Number(item.fillPct)) ? Number(item.fillPct) : pctMap[item.bars] || 20;
     const startPct = prevTariffWidths.has(item.name) ? prevTariffWidths.get(item.name) : 0;
-    const tier = item.bars >= 4 ? "tier-high" : item.bars === 3 ? "tier-mid" : "tier-low";
-    const label = wordMap[item.bars] || "Вариант";
+    const tierKind =
+      item.tier === "high" || item.tier === "mid" || item.tier === "low"
+        ? item.tier
+        : isLeader && item.bars >= 4
+        ? "high"
+        : item.bars >= 3
+        ? "mid"
+        : "low";
+    const tier = `tier-${tierKind}`;
+    const label = item.badge || wordMap[item.bars] || "Вариант";
+    const promoted =
+      isLeader &&
+      snap.id === "live" &&
+      prevTariffScenarioId === "live" &&
+      prevTariffLeaderName &&
+      prevTariffLeaderName !== item.name;
     return `
-      <div class="tariff-row ${isLeader ? "is-leader" : ""} ${tier}" aria-label="${escapeHtml(item.name)} — ${label} (${targetPct}%)">
+      <div class="tariff-row ${isLeader ? "is-leader" : ""} ${promoted ? "is-promoted" : ""} ${tier}" aria-label="${escapeHtml(item.name)} — ${label} (${targetPct}%)">
         <div class="tariff-fill-bg" data-target-pct="${targetPct}" style="width:${startPct}%;"></div>
         <div class="tariff-top">
           <div class="tariff-info">
@@ -785,7 +803,7 @@ function renderTariffs(snap) {
             </div>
             ${isLeader && item.cue ? `<div class="tariff-cue">${escapeHtml(item.cue)}</div>` : ""}
           </div>
-          <span class="fill-word">${label}</span>
+          <span class="fill-word">${escapeHtml(label)}</span>
         </div>
       </div>
     `;
@@ -805,8 +823,11 @@ function renderTariffs(snap) {
 
   prevTariffWidths.clear();
   for (const item of t.items) {
-    prevTariffWidths.set(item.name, pctMap[item.bars] || 20);
+    const pct = Number.isFinite(Number(item.fillPct)) ? Number(item.fillPct) : pctMap[item.bars] || 20;
+    prevTariffWidths.set(item.name, pct);
   }
+  prevTariffLeaderName = leader?.name || "";
+  prevTariffScenarioId = snap.id;
 
   requestAnimationFrame(() => {
     for (const fill of el.tariffBody.querySelectorAll(".tariff-fill-bg[data-target-pct]")) {

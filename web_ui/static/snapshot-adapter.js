@@ -168,7 +168,7 @@ export const SCENARIOS = [
         {
           name: "Хочу СкайНэт 400",
           price: "400 Мбит/с · 575 ₽ (120 дн.) → от 850 ₽",
-          bars: 4,
+          bars: 3,
         },
         {
           name: "Тариф Т-100 / Т-250",
@@ -690,59 +690,213 @@ function computeFlags(consultState, ticket, dropped, connected, messages) {
   return [f0, f1, f2, f3, f4];
 }
 
+function effectiveTariffPostPrice(t, stayMonths) {
+  const p = t?.price || {};
+  if (stayMonths !== null && stayMonths !== undefined && stayMonths < 6) {
+    return Number(p.post_promo_monthly_rub || 0);
+  }
+  return Number(
+    p.post_promo_365d_monthly_rub ||
+      p.post_promo_180d_monthly_rub ||
+      p.post_promo_90d_monthly_rub ||
+      p.post_promo_monthly_rub ||
+      0
+  );
+}
+
+function classifyNonLeaderTariff(t, leaderSpeed, st, { forceContrast = false } = {}) {
+  const stayMonths = st?.needs?.stay_months ?? null;
+  const budgetCap = st?.needs?.budget_post_promo_max_rub ?? st?.needs?.budget_monthly_rub ?? null;
+  const effPost = effectiveTariffPostPrice(t, stayMonths);
+  const verdict = t.fit_verdict;
+
+  if (verdict === "UNAVAILABLE") {
+    return { tier: "low", bars: 1, fillPct: 18, badge: "Недоступен" };
+  }
+  if (verdict === "OVER_BUDGET") {
+    const closeMiss = Boolean(budgetCap && effPost && effPost - budgetCap <= 100);
+    return { tier: "low", bars: 2, fillPct: closeMiss ? 34 : 24, badge: "Выше бюджета" };
+  }
+  if (verdict === "UNDERPOWERED") {
+    return { tier: "low", bars: 2, fillPct: 30, badge: "Слабоват" };
+  }
+  const overkill = t.speed_mbps >= leaderSpeed * 2 && (forceContrast || (t.speed_mbps >= 800 && leaderSpeed <= 100));
+  if (overkill) {
+    return { tier: "low", bars: 1, fillPct: 26, badge: "Избыточно" };
+  }
+  const fillPct = Math.max(50, Math.min(68, Math.round((Number(t.score_pct) || 70) * 0.72)));
+  return {
+    tier: "mid",
+    bars: 3,
+    fillPct,
+    badge: t.speed_mbps > leaderSpeed ? "С запасом" : "Эконом",
+  };
+}
+
 function computeTariffs(consultState, ticket) {
   const st = consultState || {};
   const rec = st.recommendations;
   if (rec?.all_scored_tariffs?.length || rec?.top_tariffs?.length) {
     const selectedId = st.order_fields?.selected_tariff_id;
-    const ordered = [];
-    const seen = new Set();
-    const pushUnique = (item) => {
-      if (item && !seen.has(item.tariff_id)) {
-        seen.add(item.tariff_id);
-        ordered.push(item);
-      }
-    };
     const pool = rec.all_scored_tariffs?.length ? rec.all_scored_tariffs : rec.top_tariffs;
-    if (selectedId) {
-      pushUnique(pool.find((t) => t.tariff_id === selectedId));
-    }
-    for (const t of rec.top_tariffs || []) pushUnique(t);
-    for (const t of pool) {
-      if (ordered.length >= 3) break;
-      if (t.fit_verdict !== "UNAVAILABLE") pushUnique(t);
-    }
-    if (ordered.length === 0 && pool.length) pushUnique(pool[0]);
-
-    const items = ordered.slice(0, 3).map((t, idx) => {
-      let cue = "";
-      if (idx === 0) {
-        if (ticket?.ticket_id) cue = `Оформлен в заявке ${ticket.ticket_id}`;
-        else if (st.conditions_confirmed) cue = "Подтверждён клиентом";
-        else if (rec.requested_tariff_check && rec.requested_tariff_check.verdict_code !== "FITS_WITH_HEADROOM") {
-          cue = `Альтернатива с запасом · ${t.score_pct}%`;
-        } else if (t.human_reasons?.length) {
-          cue = `${t.score_pct}% совпадение · пост-промо учтено`;
-        } else {
-          cue = `${t.score_pct}% совпадение`;
-        }
-      }
+    const leader =
+      (selectedId && pool.find((t) => t.tariff_id === selectedId)) ||
+      (rec.top_tariffs && rec.top_tariffs[0]) ||
+      pool[0];
+    if (!leader) {
       return {
-        name: t.name,
-        price: formatTariffPriceLine(t),
-        bars: tariffToBars(t),
-        cue,
+        mode: "notice",
+        text: "Подходящие тарифы SkyNet с ценой сейчас и после акции появятся после проверки адреса и задач.",
       };
+    }
+
+    const promoEligible = st.coverage?.promo_eligible !== false;
+    const bySpeed = new Map();
+    for (const cand of pool) {
+      if (cand.tariff_id === leader.tariff_id || cand.speed_mbps === leader.speed_mbps) continue;
+      const prev = bySpeed.get(cand.speed_mbps);
+      if (!prev) {
+        bySpeed.set(cand.speed_mbps, cand);
+        continue;
+      }
+      const candKey = [
+        cand.fit_verdict !== "UNAVAILABLE" ? 1 : 0,
+        Boolean(cand.is_promo) === promoEligible ? 1 : 0,
+        Number(cand.score_pct || 0),
+      ];
+      const prevKey = [
+        prev.fit_verdict !== "UNAVAILABLE" ? 1 : 0,
+        Boolean(prev.is_promo) === promoEligible ? 1 : 0,
+        Number(prev.score_pct || 0),
+      ];
+      if (
+        candKey[0] > prevKey[0] ||
+        (candKey[0] === prevKey[0] && (candKey[1] > prevKey[1] || (candKey[1] === prevKey[1] && candKey[2] > prevKey[2])))
+      ) {
+        bySpeed.set(cand.speed_mbps, cand);
+      }
+    }
+
+    const others = [...bySpeed.values()];
+    const usedIds = new Set([leader.tariff_id]);
+
+    const underpowered = others
+      .filter((t) => t.fit_verdict === "UNDERPOWERED")
+      .sort((a, b) => b.score_pct - a.score_pct);
+    const overBudget = others
+      .filter((t) => t.fit_verdict === "OVER_BUDGET")
+      .sort((a, b) => b.speed_mbps - a.speed_mbps);
+    const unavailable = others
+      .filter((t) => t.fit_verdict === "UNAVAILABLE")
+      .sort((a, b) => a.speed_mbps - b.speed_mbps);
+    const overkillOthers = others
+      .filter((t) => t.speed_mbps >= leader.speed_mbps * 2)
+      .sort((a, b) => b.speed_mbps - a.speed_mbps);
+
+    const mismatchPick =
+      underpowered[0] ||
+      overBudget[0] ||
+      unavailable[0] ||
+      overkillOthers[0] ||
+      null;
+    if (mismatchPick) usedIds.add(mismatchPick.tariff_id);
+
+    const viableOthers = others
+      .filter(
+        (t) =>
+          !usedIds.has(t.tariff_id) &&
+          t.fit_verdict !== "UNAVAILABLE" &&
+          t.fit_verdict !== "OVER_BUDGET" &&
+          t.fit_verdict !== "UNDERPOWERED"
+      )
+      .sort((a, b) => {
+        const aAbove = a.speed_mbps > leader.speed_mbps ? 0 : 1;
+        const bAbove = b.speed_mbps > leader.speed_mbps ? 0 : 1;
+        if (aAbove !== bAbove) return aAbove - bAbove;
+        return Math.abs(a.speed_mbps - leader.speed_mbps) - Math.abs(b.speed_mbps - leader.speed_mbps);
+      });
+
+    const fallbackOthers = others
+      .filter((t) => !usedIds.has(t.tariff_id))
+      .sort((a, b) => Math.abs(a.speed_mbps - leader.speed_mbps) - Math.abs(b.speed_mbps - leader.speed_mbps));
+
+    const altPick = viableOthers[0] || fallbackOthers[0] || null;
+    if (altPick) usedIds.add(altPick.tariff_id);
+
+    const extraNonLeader = [];
+    if (altPick) {
+      extraNonLeader.push({
+        tariff: altPick,
+        meta: classifyNonLeaderTariff(altPick, leader.speed_mbps, st, { forceContrast: false }),
+      });
+    }
+    if (mismatchPick) {
+      extraNonLeader.push({
+        tariff: mismatchPick,
+        meta: classifyNonLeaderTariff(mismatchPick, leader.speed_mbps, st, { forceContrast: true }),
+      });
+    }
+    if (extraNonLeader.length < 2) {
+      for (const cand of pool) {
+        if (usedIds.has(cand.tariff_id)) continue;
+        usedIds.add(cand.tariff_id);
+        extraNonLeader.push({
+          tariff: cand,
+          meta: classifyNonLeaderTariff(cand, leader.speed_mbps, st, { forceContrast: extraNonLeader.length === 1 }),
+        });
+        if (extraNonLeader.length >= 2) break;
+      }
+    }
+
+    extraNonLeader.sort((a, b) => {
+      const tierRank = { mid: 0, low: 1 };
+      const ra = tierRank[a.meta.tier] ?? 2;
+      const rb = tierRank[b.meta.tier] ?? 2;
+      if (ra !== rb) return ra - rb;
+      return b.meta.fillPct - a.meta.fillPct;
     });
 
+    let leaderCue = "";
+    if (ticket?.ticket_id) leaderCue = `Оформлен в заявке ${ticket.ticket_id}`;
+    else if (st.conditions_confirmed) leaderCue = "Подтверждён клиентом";
+    else if (rec.requested_tariff_check && rec.requested_tariff_check.verdict_code !== "FITS_WITH_HEADROOM") {
+      leaderCue = `Альтернатива с запасом · ${leader.score_pct}%`;
+    } else if (leader.human_reasons?.length) {
+      leaderCue = `${leader.score_pct}% совпадение · пост-промо учтено`;
+    } else {
+      leaderCue = `${leader.score_pct}% совпадение`;
+    }
+
+    const leaderItem = {
+      name: leader.name,
+      price: formatTariffPriceLine(leader),
+      bars: 5,
+      tier: "high",
+      fillPct: Math.max(86, Math.min(96, Math.round(Number(leader.score_pct) || 90))),
+      badge: ticket?.ticket_id ? "Оформлен" : st.conditions_confirmed ? "Выбран" : "Оптимально",
+      cue: leaderCue,
+    };
+
+    const items = [
+      leaderItem,
+      ...extraNonLeader.slice(0, 2).map(({ tariff: t, meta }) => ({
+        name: t.name,
+        price: formatTariffPriceLine(t),
+        bars: meta.bars,
+        tier: meta.tier,
+        fillPct: meta.fillPct,
+        badge: meta.badge,
+        cue: "",
+      })),
+    ];
+
     let routerHint = null;
-    const leaderTariff = ordered[0];
     const n = st.needs || {};
     if (rec.router_warning) {
       routerHint = { tone: "warn", text: rec.router_warning };
     } else if (n.has_own_router === true && n.router_gigabit !== false) {
       routerHint = { tone: "ok", text: "Свой гигабитный роутер — настройка мастером 0 ₽" };
-    } else if (leaderTariff && leaderTariff.speed_mbps >= 400) {
+    } else if (leader && leader.speed_mbps >= 400) {
       routerHint = {
         tone: "info",
         text:
