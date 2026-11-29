@@ -1,0 +1,95 @@
+/* ─────────────────────────────────────────────────────────────────────────
+ * SkyNet AI — Airy Apple Minimalist & Voice Orb Design Tokens
+ * Soft Porcelain (Light-Only) — WCAG AA Verified
+ * ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-body: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 25px;
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-bento: 24px;
+  --radius-pill: 980px;
+
+  --motion-fast: 160ms;
+  --motion-base: 240ms;
+  --ease-standard: cubic-bezier(0.28, 0, 0.22, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --type-alpha: 0.84;
+}
+
+/* ─── Light Theme: Airy Soft Porcelain ────────────────────────────────── */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f3f6fb;
+  --nav-glass: rgba(243, 246, 251, 0.82);
+  --surface: rgba(255, 255, 255, 0.88);
+  --surface-solid: #ffffff;
+  --surface-hover: rgba(15, 23, 42, 0.045);
+  --surface-tint: rgba(2, 132, 199, 0.085);
+  --surface-2: rgba(15, 23, 42, 0.032);
+
+  --fg-strong: rgba(20, 28, 44, var(--type-alpha));
+  --fg: rgba(45, 55, 72, calc(var(--type-alpha) * 0.94));
+  --fg-muted: rgba(82, 93, 115, calc(0.68 + var(--type-alpha) * 0.32));
+
+  --border: rgba(15, 23, 42, 0.075);
+  --border-soft: rgba(15, 23, 42, 0.048);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  /* Monochrome Apple Pro CTA */
+  --cta-bg: #1e293b;
+  --cta-fg: #ffffff;
+  --cta-hover: #0f172a;
+
+  /* Living AI Signal Accent (Sky-Blue) */
+  --accent-text: #0369a1;
+  --accent-bar: #0284c7;
+  --accent-bg: rgba(2, 132, 199, 0.085);
+  --accent-border: rgba(2, 132, 199, 0.22);
+  --accent-soft: #e5f2ff;
+
+  /* Transcript Bubbles */
+  --bubble-client-bg: #e5f2ff;
+  --bubble-client-fg: rgba(20, 28, 44, var(--type-alpha));
+  --bubble-agent-line: rgba(2, 132, 199, 0.28);
+  --bubble-agent-fg: rgba(45, 55, 72, calc(var(--type-alpha) * 0.94));
+
+  /* Harmonized Status Palette */
+  --success: #15803d;
+  --success-bg: rgba(16, 185, 129, 0.10);
+  --success-border: rgba(16, 185, 129, 0.24);
+
+  --warn: #b45309;
+  --warn-bg: rgba(245, 158, 11, 0.11);
+  --warn-border: rgba(245, 158, 11, 0.28);
+
+  --danger: #be123c;
+  --danger-bg: rgba(225, 29, 72, 0.085);
+  --danger-border: rgba(225, 29, 72, 0.22);
+  --danger-solid: #e11d48;
+
+  /* Call Action Controls */
+  --call-green: #16a34a;
+  --call-green-hover: #15803d;
+  --call-green-glow: rgba(22, 163, 74, 0.24);
+  --hangup-red: #e11d48;
+  --hangup-red-hover: #be123c;
+  --hangup-red-glow: rgba(225, 29, 72, 0.22);
+
+  --segment-off: rgba(15, 23, 42, 0.14);
+  --focus-ring: rgba(2, 132, 199, 0.34);
+  --elev-card: 0 12px 36px -12px rgba(15, 23, 42, 0.065), 0 1px 0 rgba(255, 255, 255, 0.85) inset;
+}

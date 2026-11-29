@@ -1,0 +1,454 @@
+[
+  {
+    "id": "scenario_01_post_promo_budget",
+    "category": "tz_core",
+    "title": "Сценарий 1 ТЗ: Работаем вдвоём + сколько будет после акции",
+    "turns": [
+      "Здравствуйте, хотим интернет на Комендантский проспект, дом 17 корпус 1. Работаем из дома вдвоём, частые созвоны.",
+      "А когда акция закончится, сколько мы будем платить? Хотелось бы после акции уложиться до 800 рублей в месяц.",
+      "Хорошо, подходит вариант за 700 по абонементу, оформляйте! Завтра днём, меня зовут Анна Иванова, телефон +79991112233."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_02_corpus_switch_parashutnaya",
+    "category": "tz_core",
+    "title": "Сценарий 2 ТЗ: Парашютная 18 к.1 -> переезжаю во второй корпус (неизвестен)",
+    "turns": [
+      "Здравствуйте, хотим интернет на Парашютную улицу, дом восемнадцать, корпус один, работаем из дома вдвоём.",
+      "Секунду, это я сейчас тут живу. Переезжаю во второй корпус!",
+      "Да, оформите запрос на проверку адреса, меня зовут Илья Петров, телефон +79994445566."
+    ],
+    "expect_ticket_type": "ADDRESS_CHECK",
+    "expect_corpus": "2",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_03_corpus_switch_govorova",
+    "category": "tz_core",
+    "title": "Сценарий 2 ТЗ (вариант): Маршала Говорова 18 к.1 -> второй корпус",
+    "turns": [
+      "Подскажите, на улицу Маршала Говорова, дом 18 корпус 1, работаем из дома вдвоём.",
+      "Ой, перепутал, нужен второй корпус!",
+      "Хорошо, оформляйте запрос на проверку адреса, меня зовут Алексей Соколов, телефон +79991230011."
+    ],
+    "expect_ticket_type": "ADDRESS_CHECK",
+    "expect_corpus": "2",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_04_corpus_switch_veteranov",
+    "category": "tz_core",
+    "title": "Сценарий 2 ТЗ (вариант): Проспект Ветеранов 18 к.1 -> корпус 2",
+    "turns": [
+      "Хотим подключить проспект Ветеранов, дом 18 корпус 1, живём вдвоём, созвоны.",
+      "Подождите, я переезжаю в корпус 2.",
+      "Оформляйте проверку дома, меня зовут Мария Волкова, телефон +79991230022."
+    ],
+    "expect_ticket_type": "ADDRESS_CHECK",
+    "expect_corpus": "2",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_05_stt_typo_komendantsky",
+    "category": "noisy_address",
+    "title": "Шумный STT-адрес и числительные прописью (Коменданский семнадцать корпус один)",
+    "turns": [
+      "Здравствуйте, Коменданский проспект, дом семнадцать корпус один, работаем из дома вдвоём, одновременные созвоны.",
+      "Всё понятно, роутер нужен от вас, оформляйте заявку на завтра вечером, меня зовут Иван Кузнецов, телефон +79991230033."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_corpus": "1",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_06_kudrovo_inflection_floor_flat",
+    "category": "noisy_address",
+    "title": "Пригород ЛО (Кудрово) + этаж, квартира, 4K и игры",
+    "turns": [
+      "Кудрово, Европейский проспект, дом 8, этаж 12, квартира 84. Нас двое, играем и смотрим 4K.",
+      "Свой роутер есть, современный гигабитный, оформляйте на выходные утром, меня зовут Ольга Морозова, телефон +79991230066."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_07_shushary_pon_500_cap",
+    "category": "noisy_address",
+    "title": "Шушары (оптика PON до 500 Мбит/с): гигабит отсечён фильтром дома",
+    "turns": [
+      "Шушары, Первомайская улица, дом 15 корпус 1, нас 4 человека, работа из дома и игры.",
+      "Понятно, роутер нужен от вас, оформляйте на завтра днём, меня зовут Сергей Попов, телефон +79991230077."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_corpus": "1",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_08_stepwise_street_then_house",
+    "category": "noisy_address",
+    "title": "Пошаговый ввод адреса: сначала улица, затем дом и задачи",
+    "turns": [
+      "Здравствуйте, Садовая улица. Хотим подключить интернет.",
+      "Садовая улица, дом 129, живу 1 человек, работаю из дома.",
+      "Отлично, всё понятно, оформляйте на завтра утром, меня зовут Дмитрий Орлов, телефон +79991230088."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_09_unknown_spb_address_direct",
+    "category": "noisy_address",
+    "title": "Непокрытый дом в СПб (Невский проспект, 999) -> запрос на проверку",
+    "turns": [
+      "Проверьте, пожалуйста, Невский проспект, дом 999.",
+      "Да, оформите запрос на проверку адреса, меня зовут Елена Новикова, телефон +79991230044."
+    ],
+    "expect_ticket_type": "ADDRESS_CHECK",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_10_unknown_suburb_pargolovo",
+    "category": "noisy_address",
+    "title": "Непокрытый адрес в пригороде (Парголово, Заречная 25) -> проверка",
+    "turns": [
+      "Здравствуйте, Парголово, Заречная улица, дом 25.",
+      "Хорошо, оставьте запрос на проверку дома, меня зовут Андрей Лебедев, телефон +79991230055."
+    ],
+    "expect_ticket_type": "ADDRESS_CHECK",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_11_switch_unknown_to_ready_corpus",
+    "category": "noisy_address",
+    "title": "Обратная смена корпуса: неизвестный корпус 2 -> подключённый корпус 1",
+    "turns": [
+      "Хочу подключить Парашютную улицу, дом 18 корпус 2, работаем из дома вдвоём.",
+      "Ой, простите, перепутал договор, всё-таки корпус 1!",
+      "Роутер нужен от вас, оформляйте на завтра вечером, меня зовут Наталья Козлова, телефон +79991230111."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_corpus": "1",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_12_requested_100_underpowered",
+    "category": "requested_tariff",
+    "title": "Запрошенный тариф 100 Мбит/с слаб для 3 человек и одновременных созвонов -> совет на 400",
+    "turns": [
+      "Подскажите, на Садовую улицу, 129 хочу тариф на 100, нас 3 человека, работаем из дома вдвоём на одновременных созвонах.",
+      "Понял, тогда берём 400 мегабит с запасом, роутер нужен от вас, оформляйте на завтра вечером, меня зовут Олег Смирнов, телефон +79991230122."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_requested_verdict": "UNDERPOWERED",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_13_requested_100_fits_solo",
+    "category": "requested_tariff",
+    "title": "Запрошенный тариф 100 Мбит/с подходит 1 человеку -> подтверждение без навязывания",
+    "turns": [
+      "На Комендантский проспект, 17 корпус 1 хочу тариф на 100, живу 1 человек, фильмы и мессенджеры.",
+      "Отлично, тогда его и оформляйте, на выходные днём, меня зовут Татьяна Павлова, телефон +79991230133."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_requested_verdict": "FITS_WITH_HEADROOM",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_14_requested_400_on_100mbps_house",
+    "category": "requested_tariff",
+    "title": "Запрошен 400 Мбит/с в доме с потолком 100 Мбит/с (Лиговский 50)",
+    "turns": [
+      "На Лиговский проспект, 50 хочу тариф на 400, нас двое, работаем из дома.",
+      "Понятно, тогда оформляйте доступный вариант на 100 мегабит на завтра днём, меня зовут Павел Егоров, телефон +79991230144."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_requested_verdict": "UNAVAILABLE_AT_ADDRESS",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_15_requested_promo_on_non_promo_house",
+    "category": "requested_tariff",
+    "title": "Запрошен промо-тариф в доме без промо-акции (Невский 100) -> переход на Т-400",
+    "turns": [
+      "На Невский проспект, 100 хочу СкайНэт 400, нас двое, одновременные созвоны.",
+      "Хорошо, оформляйте базовый тариф по абонементу, роутер нужен, удобно завтра утром, меня зовут Ирина Фёдорова, телефон +79991230155."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "t_400",
+    "expect_requested_verdict": "UNAVAILABLE_AT_ADDRESS",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_16_requested_1000_large_family",
+    "category": "requested_tariff",
+    "title": "Запрошен гигабитный тариф для 6 человек на PON (Ленинский 95 к.1)",
+    "turns": [
+      "На Ленинский проспект, 95 корпус 1 хочу СкайНэт 1000, нас 6 человек, созвоны и 4K игры.",
+      "Роутер нужен от вас, оформляйте на выходные днём, меня зовут Виктор Тихонов, телефон +79991230166."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_1000",
+    "expect_requested_verdict": "FITS_WITH_HEADROOM",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_17_objection_expensive_drop_budget",
+    "category": "budget_and_objections",
+    "title": "Возражение «дорого» + резкая смена бюджета до 800 рублей после акции",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1. Нас двое, работаем из дома, одновременные созвоны.",
+      "Дорого после акции, давайте дешевле, бюджет до 800 рублей в месяц.",
+      "Вот этот вариант подходит, оформляйте на завтра утром, меня зовут Светлана Белова, телефон +79991230177."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_18_post_promo_budget_900_keeps_400",
+    "category": "budget_and_objections",
+    "title": "Бюджет 900 ₽ после акции сохраняет «Хочу СкайНэт 400» по годовому абонементу (850 ₽)",
+    "turns": [
+      "Садовая улица, 129, работаем из дома вдвоём, одновременные созвоны.",
+      "А сколько будет после акции? Нам бы до 900 рублей по абонементу.",
+      "Отлично, 850 по абонементу нас устраивает, роутер нужен, оформляйте на завтра днём, меня зовут Артём Крылов, телефон +79991230188."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_19_short_rent_4_months_promo",
+    "category": "budget_and_objections",
+    "title": "Съёмная квартира на 4 месяца: промо-период 120 дней идеально закрывает срок",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1, снимаем на 4 месяца, нас двое, работаем из дома, созвоны, роутер нужен от вас.",
+      "Отлично, этот промо-вариант подходит, оформляйте на выходные, меня зовут Ксения Мельникова, телефон +79991230199."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_20_short_rent_4_months_tight_budget",
+    "category": "budget_and_objections",
+    "title": "Съём на 4 месяца с жёстким бюджетом до 900 ₽ (без годового абонемента)",
+    "turns": [
+      "Садовая улица, 129, снимаю на 4 месяца, живу 1 человек, работаю из дома, бюджет до 900 рублей.",
+      "Понятно, оформляйте на завтра вечером, меня зовут Денис Захаров, телефон +79991230200."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_21_non_promo_house_budget_750",
+    "category": "budget_and_objections",
+    "title": "Дом без промо-акции + бюджет до 750 ₽ -> переход на Т-100 (700 ₽ по абонементу)",
+    "turns": [
+      "Невский проспект, 100, нас двое, работаем из дома, созвоны.",
+      "Хотелось бы после акции уложиться до 750 рублей в месяц.",
+      "Хорошо, берём базовый за 700 по абонементу, оформляйте на завтра днём, меня зовут Юлия Макарова, телефон +79991230211."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "t_100",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_22_non_promo_house_standard_400",
+    "category": "budget_and_objections",
+    "title": "Дом без промо-акции (Невский 100): честный подбор Т-400 без скрытых обещаний",
+    "turns": [
+      "Хочу интернет на Невский проспект, дом 100, нас двое, работаем из дома, созвоны.",
+      "Понятно, роутер нужен, оформляем на выходные утром, меня зовут Роман Васильев, телефон +79991230222."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "t_400",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_23_old_router_warning_400",
+    "category": "equipment_and_routers",
+    "title": "Узкое горлышко: старый роутер при выборе 400 Мбит/с -> предупреждение и рекомендация",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1, нас двое, работаем из дома, созвоны, у нас старый роутер.",
+      "Понял про ограничение до ста мегабит, давайте ваш гигабитный роутер, оформляйте на завтра, меня зовут Максим Громов, телефон +79991230233."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_router_warning": true,
+    "expect_recommended_device": "cudy_wr3000",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_24_needs_new_router_400",
+    "category": "equipment_and_routers",
+    "title": "Нет своего роутера на 400 Мбит/с -> рекомендация гигабитного роутера (без жаргона)",
+    "turns": [
+      "Ленинский проспект, 95 корпус 1, нас двое, одновременные созвоны, роутер нужен от вас.",
+      "Подходит, оформляйте на завтра утром, меня зовут Дарья Романова, телефон +79991230244."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_recommended_device": "cudy_wr3000",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_25_three_rooms_mesh_2pack",
+    "category": "equipment_and_routers",
+    "title": "Трёхкомнатная квартира -> рекомендация комплекта Wi-Fi из 2 точек (без мёртвых зон)",
+    "turns": [
+      "Ленинский проспект, 95 корпус 1, трёшка, 3 человека, созвоны, нет роутера.",
+      "Да, добавляйте комплект для трёшки, оформляйте на выходные, меня зовут Евгений Тарасов, телефон +79991230255."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_recommended_device": "deco_m4_2pack",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_26_four_rooms_mesh_3pack",
+    "category": "equipment_and_routers",
+    "title": "4-комнатная квартира -> рекомендация комплекта Wi-Fi из 3 точек",
+    "turns": [
+      "Садовая улица, 129, нас 5 человек, 4 комнаты, созвоны и 4K, нет роутера.",
+      "Отлично, оформляйте заявку на завтра днём, меня зовут Марина Беляева, телефон +79991230266."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_recommended_device": "deco_m4_3pack",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_27_regular_tv_needs_stb",
+    "category": "equipment_and_routers",
+    "title": "Обычный телевизор без Smart TV -> рекомендация беспроводной ТВ-приставки",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1, живу 1 человек, смотрю телевизор и каналы, обычный старый телевизор.",
+      "Да, приставка без проводов удобна, оформляйте на завтра вечером, меня зовут Кирилл Антонов, телефон +79991230277."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_recommended_device": "tvip_s705",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_28_explicit_no_tv",
+    "category": "equipment_and_routers",
+    "title": "Явный отказ от ТВ («без ТВ, телевизор не нужен») -> чистый интернет",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1, нас двое, работаем из дома, созвоны, без ТВ, телевизор не нужен.",
+      "Роутер свой есть, оформляйте на завтра утром, меня зовут Вера Никитина, телефон +79991230288."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_needs_tv": false,
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_29_external_ip_required",
+    "category": "equipment_and_routers",
+    "title": "Обязателен белый IP (Невский 100) -> отсев тарифов без внешнего IP",
+    "turns": [
+      "Невский проспект, 100, живу 1 человек, работаю из дома, обязательно нужен белый IP.",
+      "Отлично, оформляйте этот вариант на завтра днём, меня зовут Антон Сидоров, телефон +79991230299."
+    ],
+    "expect_ticket_type": "ORDER",
+    "expect_external_ip": true,
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_30_b2b_only_building",
+    "category": "routing_and_statuses",
+    "title": "Здание только для юридических лиц (Комендантский проспект, 2)",
+    "turns": [
+      "Нужен интернет на Комендантский проспект, дом 2.",
+      "Хорошо, передавайте заявку бизнес-менеджеру, меня зовут Егор Филиппов, телефон +79995556677."
+    ],
+    "expect_ticket_type": "B2B",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_31_b2b_direct_intent",
+    "category": "routing_and_statuses",
+    "title": "Входной роутер: прямой запрос на интернет в офис (B2B)",
+    "turns": [
+      "Здравствуйте, хотим подключить интернет в офис для компании."
+    ],
+    "expect_ticket_type": "B2B",
+    "expect_min_audit_score": 50
+  },
+  {
+    "id": "scenario_32_planned_murino",
+    "category": "routing_and_statuses",
+    "title": "Планируемый к подключению дом (Мурино, б-р Менделеева 24 к. 3)",
+    "turns": [
+      "Проверьте, пожалуйста, Мурино, бульвар Менделеева 24 корпус 3.",
+      "Да, оставьте мои контакты, меня зовут Алиса Жукова, телефон +79998887766."
+    ],
+    "expect_ticket_type": "PLANNED_LEAD",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_33_tech_support_router",
+    "category": "routing_and_statuses",
+    "title": "Входной роутер: обращение в техподдержку без DTMF",
+    "turns": [
+      "У меня пропал интернет и мигает красный индикатор на роутере, помогите."
+    ],
+    "expect_ticket_type": "TECH_SUPPORT",
+    "expect_min_audit_score": 70
+  },
+  {
+    "id": "scenario_34_billing_deferred_payment",
+    "category": "routing_and_statuses",
+    "title": "Входной роутер: оплата, баланс и отложенный платёж (BILLING)",
+    "turns": [
+      "Подскажите, у меня списали баланс, как включить отложенный платёж?"
+    ],
+    "expect_ticket_type": "BILLING",
+    "expect_min_audit_score": 70
+  },
+  {
+    "id": "scenario_35_barge_in_post_promo",
+    "category": "voice_edge_cases",
+    "title": "Перебивание (Barge-In): клиент перебивает Марину вопросом про цену после акции",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1, работаем из дома вдвоём, одновременные созвоны.",
+      "Подождите, а после акции сколько будем платить? Нам бы до 800 рублей в месяц.",
+      "Да, подходит вариант за 700 по абонементу, оформляйте на завтра днём, меня зовут Глеб Фролов, телефон +79991230355."
+    ],
+    "interrupt_after_turn": 0,
+    "interrupt_heard_ratio": 0.42,
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_100",
+    "expect_min_audit_score": 90
+  },
+  {
+    "id": "scenario_36_session_drop_and_resume",
+    "category": "voice_edge_cases",
+    "title": "Session Resume (30 мин): обрыв связи после подбора и восстановление контекста",
+    "turns": [
+      "Комендантский проспект, 17 корпус 1, работаем из дома вдвоём, одновременные созвоны.",
+      "Да, продолжим.",
+      "Всё подходит, роутер нужен от вас, оформляйте на завтра утром, меня зовут Илья Петров, телефон +79991230366."
+    ],
+    "simulate_drop_after_turn": 0,
+    "expect_resumed": true,
+    "expect_ticket_type": "ORDER",
+    "expect_tariff_id": "hochu_400",
+    "expect_min_audit_score": 90
+  }
+]

@@ -17,10 +17,24 @@ __pycache__/
 .venv/
 venv/
 *.pyc
+*.egg-info/
+.pytest_cache/
 
 # IDEs & Editors
 .idea/
 .vscode/
 
-# Logs
+# Logs & Runtime State
 *.log
+data/runtime/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+models/
+
+# Voice A/B tuning audio
+docs/voice-ab/**/*.mp3
+docs/voice-ab/**/*.wav
+docs/voice-ab/*.mp3
+docs/voice-ab/*.wav
+docs/voice-ab/rounds/

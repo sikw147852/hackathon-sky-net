@@ -1,0 +1,394 @@
+{
+  "verified_at": "2026-11-27",
+  "catalog_url": "https://skynet.ru/internet/tarify/",
+  "order_url": "https://skynet.ru/order/",
+  "policies": {
+    "own_router_allowed": true,
+    "technician_router_setup_free": true,
+    "technician_accepts_cash": false,
+    "install_requirements": [
+      "Личное присутствие абонента",
+      "Паспорт гражданина РФ",
+      "Сумма для пополнения личного кабинета (монтажник не принимает наличные)"
+    ],
+    "sms_reminder_day_before": true,
+    "included_free_tv_channels": 22,
+    "billing_period_days": 30,
+    "auto_freeze_negative_balance_days": 10
+  },
+  "tariffs": [
+    {
+      "tariff_id": "hochu_100",
+      "name": "Хочу СкайНэт 100",
+      "property_type": "flat",
+      "speed_mbps": 100,
+      "is_promo": true,
+      "includes_external_ip": false,
+      "promo_monthly_rub": 325,
+      "promo_days": 120,
+      "activation_deposit_rub": 1300,
+      "post_promo_tariff_id": "t_100",
+      "connection_fee_30d_rub": 0,
+      "connection_fee_90d_plus_rub": 0,
+      "order_param": "2557",
+      "human_speed_explainer": "Спокойно хватит одному-двум людям: видео, фильмы, мессенджеры, соцсети и обычная удалённая работа без тормозов.",
+      "included_extras": [
+        "Цифровое ТВ «Медиа» (71 канал, 26 HD) на 30 дней",
+        "Онлайн-кинотеатр Иви на 30 дней (1 раз на номер телефона)",
+        "Подключение — 0 рублей"
+      ],
+      "restrictions": [
+        "Только для новых абонентов и ранее не подключённых квартир",
+        "Действует на ограниченном списке адресов в Санкт-Петербурге (01.11.2026 – 30.11.2026)",
+        "Требует разового пополнения счёта на 1 300 рублей при подключении",
+        "Не суммируется с другими акциями",
+        "После 120 дней действует стандартный тариф Т-100 (850 ₽/мес помесячно или от 700 ₽/мес по абонементу)"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/hochu-skynet-100/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "hochu_400",
+      "name": "Хочу СкайНэт 400",
+      "property_type": "flat",
+      "speed_mbps": 400,
+      "is_promo": true,
+      "includes_external_ip": true,
+      "promo_monthly_rub": 575,
+      "promo_days": 120,
+      "activation_deposit_rub": 2300,
+      "post_promo_tariff_id": "t_400",
+      "connection_fee_30d_rub": 0,
+      "connection_fee_90d_plus_rub": 0,
+      "order_param": "2566",
+      "human_speed_explainer": "Уверенный запас для пары или семьи на удалёнке: одновременные видеосозвоны, фильмы и скачивание файлов работают без подвисаний.",
+      "included_extras": [
+        "Внешний IP-адрес включён",
+        "Цифровое ТВ «Медиа» (71 канал, 26 HD) на 30 дней",
+        "Онлайн-кинотеатр Иви на 30 дней (1 раз на номер телефона)",
+        "Подключение — 0 рублей"
+      ],
+      "restrictions": [
+        "Только для новых абонентов и ранее не подключённых квартир",
+        "Действует на ограниченном списке адресов в Санкт-Петербурге (01.11.2026 – 30.11.2026)",
+        "Требует разового пополнения счёта на 2 300 рублей при подключении",
+        "Не суммируется с другими акциями",
+        "После 120 дней действует стандартный тариф Т-400 (1 700 ₽/мес помесячно или от 850 ₽/мес по абонементу)"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/hochu-skynet-400/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "hochu_1000",
+      "name": "Хочу СкайНэт 1000",
+      "property_type": "flat",
+      "speed_mbps": 1000,
+      "is_promo": true,
+      "includes_external_ip": true,
+      "promo_monthly_rub": 540,
+      "promo_days": 100,
+      "activation_deposit_rub": 1800,
+      "post_promo_tariff_id": "t_1000",
+      "connection_fee_30d_rub": 0,
+      "connection_fee_90d_plus_rub": 0,
+      "order_param": "3063",
+      "human_speed_explainer": "Максимальная гигабитная скорость для большой семьи, 4K-телевизоров, нескольких одновременных созвонов и тяжёлых игр или загрузок.",
+      "included_extras": [
+        "Внешний IP-адрес включён",
+        "Цифровое ТВ «Медиа» (70 каналов, 25 HD) на 30 дней",
+        "Онлайн-кинотеатр Иви на 30 дней (1 раз на номер телефона)",
+        "Подключение — 0 рублей"
+      ],
+      "restrictions": [
+        "Только для новых абонентов и ранее не подключённых квартир",
+        "Действует на ограниченном списке адресов в Санкт-Петербурге (01.11.2026 – 30.11.2026)",
+        "Требует разового пополнения счёта на 1 800 рублей при подключении",
+        "Промо-период 100 дней (около 3.3 месяца), далее действует стандартный тариф Т-1000 (2 000 ₽/мес помесячно или от 1 000 ₽/мес по абонементу)"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/hochu-skynet-1000/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "t_100",
+      "name": "Тариф Т-100 / Т-250",
+      "property_type": "flat",
+      "speed_mbps": 100,
+      "speed_max_mbps": 250,
+      "is_promo": false,
+      "includes_external_ip": false,
+      "monthly_30d_rub": 850,
+      "daily_fallback_rub": 30,
+      "abonement_90d_monthly_rub": 800,
+      "abonement_180d_monthly_rub": 750,
+      "abonement_365d_monthly_rub": 700,
+      "connection_fee_30d_rub": 250,
+      "connection_fee_90d_plus_rub": 0,
+      "human_speed_explainer": "Базовый стабильный вариант для повседневных задач, видео, мессенджеров и работы одного-двух человек с понятной ценой без скачков.",
+      "included_extras": [
+        "22 федеральных ТВ-канала включены бесплатно",
+        "Бесплатное подключение при оплате абонемента от 90 дней"
+      ],
+      "restrictions": [
+        "При помесячной оплате (30 дней) стоимость подключения 250 ₽",
+        "Скорость 100 или 250 Мбит/с зависит от оборудования дома"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/tarif-internet-t-100-t-100-pro-t-250/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "t_100_pro",
+      "name": "Тариф Т-100 Pro",
+      "property_type": "flat",
+      "speed_mbps": 100,
+      "is_promo": false,
+      "includes_external_ip": true,
+      "monthly_30d_rub": 850,
+      "daily_fallback_rub": 35,
+      "abonement_90d_monthly_rub": null,
+      "abonement_180d_monthly_rub": 750,
+      "abonement_365d_monthly_rub": 700,
+      "connection_fee_30d_rub": 0,
+      "connection_fee_90d_plus_rub": 0,
+      "human_speed_explainer": "100 мегабит в секунду с внешним IP-адресом для удалённого доступа, домашних серверов и камер без переплаты за лишнюю скорость.",
+      "included_extras": [
+        "Внешний IP-адрес включён",
+        "22 федеральных ТВ-канала бесплатно",
+        "Подключение — 0 рублей"
+      ],
+      "restrictions": [
+        "Оформляется абонементами на 180 или 365 дней"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/tarif-internet-t-100-t-100-pro-t-250/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "t_400",
+      "name": "Тариф Т-400 / Т-500",
+      "property_type": "flat",
+      "speed_mbps": 400,
+      "speed_max_mbps": 500,
+      "is_promo": false,
+      "includes_external_ip": true,
+      "monthly_30d_rub": 1700,
+      "daily_fallback_rub": 60,
+      "abonement_90d_monthly_rub": 950,
+      "abonement_180d_monthly_rub": 900,
+      "abonement_365d_monthly_rub": 850,
+      "connection_fee_30d_rub": 1500,
+      "connection_fee_90d_plus_rub": 0,
+      "human_speed_explainer": "Уверенный скоростной запас для семьи и работы из дома с одновременными видеосозвонами, фильмами и играми; по абонементу выходит в два раза дешевле помесячной оплаты.",
+      "included_extras": [
+        "Внешний IP-адрес включён",
+        "22 федеральных ТВ-канала бесплатно",
+        "Скидка до 50% по годовому абонементу (850 ₽/мес вместо 1 700 ₽/мес)"
+      ],
+      "restrictions": [
+        "Для Т-400 при оплате за 30 или 90 дней подключение 1 500 ₽, от 180 дней — 0 ₽ (для Т-500 от 90 дней — 0 ₽)"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/tarif-internet-t-400-t-500/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "t_1000",
+      "name": "Тариф Т-800 / Т-1000",
+      "property_type": "flat",
+      "speed_mbps": 1000,
+      "is_promo": false,
+      "includes_external_ip": true,
+      "monthly_30d_rub": 2000,
+      "daily_fallback_rub": 80,
+      "abonement_90d_monthly_rub": 1100,
+      "abonement_180d_monthly_rub": 1050,
+      "abonement_365d_monthly_rub": 1000,
+      "connection_fee_30d_rub": 1500,
+      "connection_fee_90d_plus_rub": 0,
+      "human_speed_explainer": "Гигабитный канал для больших квартир и высоких нагрузок: несколько созвонов, 4K-стриминг и тяжёлые загрузки без малейших задержек.",
+      "included_extras": [
+        "Внешний IP-адрес включён",
+        "22 федеральных ТВ-канала бесплатно",
+        "Скидка до 50% по годовому абонементу (1 000 ₽/мес вместо 2 000 ₽/мес)"
+      ],
+      "restrictions": [
+        "Нужен современный гигабитный роутер и 8-жильный кабель в квартире",
+        "Для Т-800 при 30/90 днях подключение 1 500 ₽, от 180 дней — 0 ₽ (для Т-1000 от 90 дней — 0 ₽)"
+      ],
+      "source_url": "https://skynet.ru/internet/tarify/tarif-internet-t-800-t-1000/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "country_250",
+      "name": "Кантри",
+      "property_type": "house",
+      "speed_mbps": 250,
+      "is_promo": false,
+      "includes_external_ip": false,
+      "monthly_30d_rub": 2800,
+      "daily_fallback_rub": 100,
+      "abonement_90d_monthly_rub": 1600,
+      "abonement_180d_monthly_rub": 1500,
+      "abonement_365d_monthly_rub": 1400,
+      "connection_fee_30d_rub": 3000,
+      "connection_fee_90d_plus_rub": 1000,
+      "human_speed_explainer": "Надёжный интернет в частный дом до 250 мегабит в секунду — спокойно хватит для удалённой работы, созвонов и фильмов всей семье.",
+      "included_extras": [
+        "22 федеральных ТВ-канала бесплатно",
+        "Скидка до 50% при оплате годового абонемента (1 400 ₽/мес)"
+      ],
+      "restrictions": [
+        "Только для частных домов в зоне покрытия СПб и Ленобласти",
+        "Подключение от 1 000 ₽ (с абонементом от 90 дней), 3 000 ₽ помесячно или 5 000 ₽ в Выборгском районе ЛО"
+      ],
+      "source_url": "https://skynet.ru/internet-v-chastnyj-dom/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "tariff_id": "country_pro_600",
+      "name": "Кантри Pro",
+      "property_type": "house",
+      "speed_mbps": 600,
+      "is_promo": false,
+      "includes_external_ip": true,
+      "monthly_30d_rub": 3800,
+      "daily_fallback_rub": 130,
+      "abonement_90d_monthly_rub": 2100,
+      "abonement_180d_monthly_rub": 2000,
+      "abonement_365d_monthly_rub": 1900,
+      "connection_fee_30d_rub": 3000,
+      "connection_fee_90d_plus_rub": 1000,
+      "human_speed_explainer": "Скоростной оптический интернет в частный дом до 600 мегабит в секунду с внешним IP-адресом для большой семьи, камер и удалённой работы.",
+      "included_extras": [
+        "Внешний IP-адрес включён",
+        "22 федеральных ТВ-канала бесплатно",
+        "Скидка до 50% при оплате годового абонемента (1 900 ₽/мес)"
+      ],
+      "restrictions": [
+        "В Выборгском районе ЛО скорость до 500 Мбит/с",
+        "При подключении по оптике (PON) может потребоваться оптический терминал (1 800 ₽ или аренда 100 ₽/мес)"
+      ],
+      "source_url": "https://skynet.ru/internet-v-chastnyj-dom/",
+      "verified_at": "2026-11-27"
+    }
+  ],
+  "equipment": [
+    {
+      "device_id": "cudy_wr3000",
+      "category": "wifi",
+      "model_name": "Роутер Cudy WR3000 (Wi-Fi 6 AX3000)",
+      "spoken_description": "современный гигабитный Wi-Fi роутер за три с половиной тысячи рублей, который без проблем пропускает скорость до тысячи мегабит",
+      "price_rub": 3500,
+      "installment_monthly_rub": null,
+      "supports_gigabit": true,
+      "is_mesh": false,
+      "source_url": "https://skynet.ru/internet/oborudovanie/Cudy-WR3000/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "cudy_m3000",
+      "category": "wifi_large_flat",
+      "model_name": "Mesh-система CUDY M3000 (1-Pack, Wi-Fi 6)",
+      "spoken_description": "современный Mesh-модуль за четыре с половиной тысячи рублей для уверенного быстрого Wi-Fi в квартире",
+      "price_rub": 4500,
+      "installment_monthly_rub": null,
+      "supports_gigabit": true,
+      "is_mesh": true,
+      "source_url": "https://skynet.ru/internet/oborudovanie/CUDY-M3000-(1-Pack)-Mesh-sistema-Wi-Fi-6-AX3000/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "deco_m4_2pack",
+      "category": "wifi_large_flat",
+      "model_name": "Mesh-система TP-Link Deco M4 (2 модуля)",
+      "spoken_description": "комплект из двух Wi-Fi точек за одиннадцать тысяч рублей, чтобы интернет стабильно ловил в большой квартире или нескольких комнатах без мёртвых зон",
+      "price_rub": 11000,
+      "installment_monthly_rub": null,
+      "supports_gigabit": true,
+      "is_mesh": true,
+      "source_url": "https://skynet.ru/internet/tarify/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "deco_m4_3pack",
+      "category": "wifi_large_flat",
+      "model_name": "Mesh-система TP-Link Deco M4 (3 модуля)",
+      "spoken_description": "комплект из трёх Wi-Fi точек за шестнадцать тысяч рублей для очень больших квартир или двухэтажных домов до ста двадцати квадратных метров",
+      "price_rub": 16000,
+      "installment_monthly_rub": null,
+      "supports_gigabit": true,
+      "is_mesh": true,
+      "source_url": "https://skynet.ru/internet/oborudovanie/mesh-tp-link-deco-m4-3/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "tvip_s705",
+      "category": "tv",
+      "model_name": "ТВ-приставка TVIP S-705 (Wi-Fi + Bluetooth)",
+      "spoken_description": "беспроводная ТВ-приставка для обычного телевизора за четыре тысячи семьсот рублей, подключается по Wi-Fi без лишнего кабеля",
+      "price_rub": 4700,
+      "installment_monthly_rub": null,
+      "supports_gigabit": false,
+      "is_mesh": false,
+      "source_url": "https://skynet.ru/tv/kak-smotret-tv/cifrovoe-tv-na-televizore/tv-pristavka-s-705/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "tvip_s710",
+      "category": "tv",
+      "model_name": "ТВ-приставка TVIP S-710 (Ethernet)",
+      "spoken_description": "проводная ТВ-приставка для обычного телевизора за три тысячи шестьсот рублей или в рассрочку за триста шестьдесят рублей в месяц",
+      "price_rub": 3600,
+      "installment_monthly_rub": 360,
+      "supports_gigabit": false,
+      "is_mesh": false,
+      "source_url": "https://skynet.ru/tv/kak-smotret-tv/cifrovoe-tv-na-televizore/tv-pristavka-s-710/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "cudy_gs105",
+      "category": "wired",
+      "model_name": "Коммутатор Cudy GS105 (5 гигабитных портов)",
+      "spoken_description": "компактный гигабитный разветвитель за тысячу двести рублей, если нужно подключить по кабелю сразу несколько компьютеров или приставок",
+      "price_rub": 1200,
+      "installment_monthly_rub": null,
+      "supports_gigabit": true,
+      "is_mesh": false,
+      "source_url": "https://skynet.ru/internet/oborudovanie/kommutator-cudy/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "device_id": "eltex_ntu1l",
+      "category": "wired",
+      "model_name": "Оптический терминал Eltex NTU-1L (GPON ONT)",
+      "spoken_description": "оптический терминал для подключения частного дома по оптоволокну за тысячу восемьсот рублей или в аренду за сто рублей в месяц",
+      "price_rub": 1800,
+      "installment_monthly_rub": 100,
+      "supports_gigabit": true,
+      "is_mesh": false,
+      "source_url": "https://skynet.ru/internet/oborudovanie/ONU-Eltex-viborg/",
+      "verified_at": "2026-11-27"
+    }
+  ],
+  "tv_packages": [
+    {
+      "package_id": "tv_media",
+      "name": "ТВ-тариф «Медиа»",
+      "channels": 70,
+      "hd_channels": 26,
+      "monthly_rub": 250,
+      "abonement_365d_monthly_rub": 187,
+      "includes": "70 каналов (26 HD) + подписка на онлайн-кинотеатр Иви",
+      "source_url": "https://skynet.ru/tv/pakety/",
+      "verified_at": "2026-11-27"
+    },
+    {
+      "package_id": "tv_hochutv_hd",
+      "name": "ТВ-тариф «ХочуТВ HD»",
+      "channels": 135,
+      "hd_channels": 72,
+      "monthly_rub": 300,
+      "abonement_365d_monthly_rub": null,
+      "includes": "135 каналов (72 HD) без кинотеатра",
+      "source_url": "https://skynet.ru/tv/pakety/",
+      "verified_at": "2026-11-27"
+    }
+  ]
+}

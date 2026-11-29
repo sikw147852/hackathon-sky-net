@@ -1,0 +1,11 @@
+{
+  "name": "skynet-multiagent",
+  "displayName": "Clodex SkyNet Fast Multi-Agent (Gemini 4 Neon + Claude 5.5)",
+  "version": "1.0.0",
+  "description": "Быстрая нативная мультиагентная система для hackathon-sky-net (перенесено из AutoBuy): Оркестратор/кодер Gemini 4 Neon (Medium/High), разведка и прогон проверок на Gemini 3.8 Flash Medium, кросс-ревью Claude Sonnet 5.5 Medium и L4-диагностика Claude Sonnet 5.5 High. Внешний Codex выключен.",
+  "suggestedPrompts": [
+    "Разведай затронутый участок через explorer, распараллель правки в своём worktree и прогони pytest + Arena",
+    "Автоматизируй регрессию и проверку релизного чек-листа через implementer + verifier",
+    "Сделай однократное кросс-ревью изменений через reviewer (только BLOCKING)"
+  ]
+}
