@@ -77,6 +77,7 @@ class DialogRuntimeContext:
     cable_present: bool | None = None
     router_model_named: str = ""
     explicit_tariff_choice_id: str | None = None
+    offered_cheaper_tariff_id: str | None = None
     explicit_payment_period: str | None = None
     declined_equipment: set[str] = field(default_factory=set)
     handled_objections: set[str] = field(default_factory=set)
@@ -110,6 +111,7 @@ class DialogRuntimeContext:
         self.flat_had_previous_contract = False
         self.cable_present = None
         self.explicit_tariff_choice_id = None
+        self.offered_cheaper_tariff_id = None
         self.declined_non_ready_check = False
         self.heard_check_count = 0
 
@@ -128,6 +130,7 @@ class DialogRuntimeContext:
         self.cable_present = None
         self.router_model_named = ""
         self.explicit_tariff_choice_id = None
+        self.offered_cheaper_tariff_id = None
         self.explicit_payment_period = None
         self.declined_equipment.clear()
         self.handled_objections.clear()

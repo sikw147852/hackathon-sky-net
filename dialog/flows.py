@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING
 from contracts.schemas import (
     BuildingStatus,
     ConsultState,
+    CustomerNeeds,
     DialogNode,
+    FitVerdict,
     IntentType,
     RecommendationBundle,
     ScoredTariff,
@@ -85,61 +87,6 @@ def build_resume_greeting(state: ConsultState) -> str:
     if addr:
         return f"Здравствуйте, это снова Марина из СкайНэт. Продолжим подбор по адресу {addr}?"
     return "Здравствуйте, это снова Марина из СкайНэт. Продолжим подбор интернета?"
-
-
-def address_key(state: ConsultState) -> str:
-    """Canonical normalized key for current address so offers never carry over across address changes."""
-    a = state.address
-    parts = (a.city, a.street, a.house, a.corpus, a.building, a.literal)
-    return "|".join(" ".join(str(p or "").casefold().replace("ё", "е").split()) for p in parts)
-
-
-def has_required_contact_fields(state: ConsultState) -> bool:
-    """Minimum required caller contacts before creating any ticket: first_name + phone."""
-    f = state.order_fields
-    return bool(str(f.first_name or "").strip() and str(f.phone or "").strip())
-
-
-def required_action(state: ConsultState, ctx: Any = None) -> str:
-    """Determine next required dialog action for route guardrails and delivery tracking."""
-    if state.ticket_id or state.node == DialogNode.EXIT:
-        return "close"
-    if state.intent in (IntentType.TECH_SUPPORT, IntentType.BILLING, IntentType.B2B):
-        return "close"
-    if state.address.street and not state.address.house:
-        return "ask_house"
-    if not state.address.street or not state.address.house or state.coverage is None:
-        return "ask_address"
-    if state.address.status in (BuildingStatus.UNKNOWN, BuildingStatus.PLANNED, BuildingStatus.B2B_ONLY):
-        return "ask_contacts" if state.conditions_confirmed else "present_check_offer"
-    if state.recommendations is None or state.node == DialogNode.NEEDS_DISCOVERY:
-        return "ask_needs"
-    if state.conditions_confirmed:
-        return "ask_contacts"
-    delivered = ctx.get_delivered_offer() if (ctx is not None and hasattr(ctx, "get_delivered_offer")) else None
-    cur_addr_key = address_key(state)
-    chosen_tid = state.order_fields.selected_tariff_id
-    tariff_delivered = bool(
-        delivered is not None
-        and delivered.delivered
-        and delivered.kind == "tariff"
-        and delivered.address_key == cur_addr_key
-        and (not chosen_tid or delivered.tariff_id == chosen_tid or chosen_tid in delivered.offered_tariff_ids)
-        and (ctx is None or ctx.presented_tariffs)
-        and state.post_promo_explained
-    )
-    if not tariff_delivered:
-        return "present_tariff"
-    top = state.recommendations.top_tariffs[0] if state.recommendations.top_tariffs else None
-    if (
-        top is not None
-        and top.speed_mbps >= 400
-        and state.needs.has_own_router is None
-        and ctx is not None
-        and not getattr(ctx, "asked_router_question", False)
-    ):
-        return "ask_router"
-    return "confirm_offer"
 
 
 def select_next_node(state: ConsultState) -> DialogNode:
@@ -247,9 +194,95 @@ def required_action(state: ConsultState, ctx: DialogRuntimeContext | None = None
     if active_speed == 0 and state.recommendations.top_tariffs:
         active_speed = state.recommendations.top_tariffs[0].speed_mbps
 
-    if active_speed >= 400 and state.needs.has_own_router is None:
+    if (
+        active_speed >= 400
+        and state.needs.has_own_router is None
+        and (ctx is None or not getattr(ctx, "asked_router_question", False))
+    ):
         return "ask_router"
     return "confirm_offer"
+
+
+ABONEMENT_GUIDE_RU = (
+    "Абонемент — это предоплата интернета в личном кабинете сразу за 3 месяца, полгода или год. "
+    "За счёт этого месяц выходит почти вдвое дешевле помесячной оплаты. "
+    "После акции по умолчанию включается автопродление на 3 месяца, но период или тариф всегда можно поменять в личном кабинете."
+)
+
+SPEED_GUIDE_RU = (
+    "100 Мбит/с спокойно хватает до 8 устройств одновременно на фильмы, соцсети и обычную работу. "
+    "400 Мбит/с дают уверенный запас на одновременные видеосозвоны, фильмы и загрузки плюс внешний IP. "
+    "1000 Мбит/с — максимум для большой семьи, нескольких 4K-экранов и тяжёлых игр. "
+    "Скорость всегда можно изменить в личном кабинете."
+)
+
+
+def _best_monthly_rub(tariff: ScoredTariff) -> int:
+    p = tariff.price
+    return int(
+        p.post_promo_365d_monthly_rub
+        or p.post_promo_180d_monthly_rub
+        or p.post_promo_90d_monthly_rub
+        or p.post_promo_monthly_rub
+    )
+
+
+def find_cheaper_alternative(
+    bundle: RecommendationBundle | None,
+    current: ScoredTariff | None,
+) -> ScoredTariff | None:
+    """Return an available tariff that is cheaper or lower-tier than current."""
+    if bundle is None or current is None:
+        return None
+    pool = bundle.all_scored_tariffs or bundle.top_tariffs
+    cur_best = _best_monthly_rub(current)
+    cur_post = int(current.price.post_promo_monthly_rub)
+    cands = [
+        t
+        for t in pool
+        if t.fit_verdict != FitVerdict.UNAVAILABLE
+        and t.tariff_id != current.tariff_id
+        and (_best_monthly_rub(t) < cur_best or int(t.price.post_promo_monthly_rub) < cur_post)
+    ]
+    if not cands:
+        return None
+    cands.sort(
+        key=lambda t: (
+            t.is_promo == current.is_promo,
+            -_best_monthly_rub(t),
+            -int(t.price.post_promo_monthly_rub),
+            t.speed_mbps,
+        ),
+        reverse=True,
+    )
+    return cands[0]
+
+
+def find_faster_alternative(
+    bundle: RecommendationBundle | None,
+    current: ScoredTariff | None,
+) -> ScoredTariff | None:
+    """Return the next higher-speed available tariff above current."""
+    if bundle is None or current is None:
+        return None
+    pool = bundle.all_scored_tariffs or bundle.top_tariffs
+    cands = [
+        t
+        for t in pool
+        if t.fit_verdict != FitVerdict.UNAVAILABLE
+        and t.tariff_id != current.tariff_id
+        and t.speed_mbps > current.speed_mbps
+    ]
+    if not cands:
+        return None
+    cands.sort(
+        key=lambda t: (
+            0 if t.is_promo == current.is_promo else 1,
+            t.speed_mbps,
+            _best_monthly_rub(t),
+        )
+    )
+    return cands[0]
 
 
 def _rub(n: int) -> str:
@@ -264,14 +297,18 @@ def _rub(n: int) -> str:
     return "рублей"
 
 
-def _short_speed_explainer(speed_mbps: int) -> str:
+def _short_speed_explainer(speed_mbps: int, needs: CustomerNeeds | None = None) -> str:
     if speed_mbps <= 100:
-        return "хватит для фильмов и работы"
+        return "хватит до 8 устройств для фильмов и работы"
     if speed_mbps <= 250:
-        return "хватит для работы и фильмов"
+        return "хватит для работы и фильмов всей семье"
     if speed_mbps <= 500:
-        return "хватит для созвонов и фильмов"
-    return "хватит для большой семьи и 4K"
+        if needs is not None and needs.gaming_or_4k:
+            return "даст запас для 4K, игр и фильмов"
+        if needs is not None and (needs.work_from_home or (needs.simultaneous_calls or 0) >= 2):
+            return "даст запас для созвонов, работы и фильмов"
+        return "даст запас для семьи, созвонов и фильмов"
+    return "максимум для большой семьи, 4K и игр"
 
 
 def format_spoken_tariff_summary(
@@ -280,16 +317,12 @@ def format_spoken_tariff_summary(
     include_post_promo: bool = True,
     detailed_abonements: bool = False,
     stay_months: int | None = None,
+    needs: CustomerNeeds | None = None,
 ) -> str:
-    """Format 1 tariff in concise everyday Russian (<=32 words, abonements on request)."""
+    """Format 1 tariff in concise everyday Russian with clear pacing for speech."""
     p = tariff.price
-    abon = (
-        p.post_promo_365d_monthly_rub
-        or p.post_promo_180d_monthly_rub
-        or p.post_promo_90d_monthly_rub
-        or p.post_promo_monthly_rub
-    )
-    explainer = _short_speed_explainer(tariff.speed_mbps)
+    abon = _best_monthly_rub(tariff)
+    explainer = _short_speed_explainer(tariff.speed_mbps, needs)
 
     if detailed_abonements:
         opts: list[str] = []
@@ -299,15 +332,20 @@ def format_spoken_tariff_summary(
             opts.append(f"{p.post_promo_180d_monthly_rub} на полгода")
         if p.post_promo_365d_monthly_rub:
             opts.append(f"{p.post_promo_365d_monthly_rub} на год")
-        abon_text = ", ".join(opts) if opts else f"от {abon} по абонементу"
+        if len(opts) >= 2:
+            abon_text = ", ".join(opts[:-1]) + " и " + opts[-1]
+        elif opts:
+            abon_text = opts[0]
+        else:
+            abon_text = f"от {abon} по абонементу"
         if tariff.is_promo:
             return (
-                f"{tariff.name}, после акции {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)} "
-                f"помесячно или по абонементу: {abon_text}."
+                f"На {tariff.name} после акции помесячно {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)}. "
+                f"По абонементу дешевле: {abon_text}."
             )
         return (
-            f"{tariff.name}, без акции {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)} "
-            f"помесячно или по абонементу: {abon_text}."
+            f"На {tariff.name} помесячно {p.post_promo_monthly_rub} {_rub(p.post_promo_monthly_rub)}. "
+            f"По абонементу дешевле: {abon_text}."
         )
 
     speed_in_name = str(tariff.speed_mbps) in tariff.name
@@ -320,7 +358,7 @@ def format_spoken_tariff_summary(
     if tariff.is_promo and p.promo_monthly_rub is not None:
         base = (
             f"{head} "
-            f"Первые {p.promo_days} дней по {p.promo_monthly_rub} {_rub(p.promo_monthly_rub)} в месяц."
+            f"Первые {p.promo_days} дней по {p.promo_monthly_rub} {_rub(p.promo_monthly_rub)}."
         )
         if include_post_promo:
             base += f" После акции {p.post_promo_monthly_rub} помесячно или от {abon} по абонементу."
@@ -345,6 +383,9 @@ def format_spoken_equipment_hint(bundle: RecommendationBundle) -> str:
 
 
 _OBJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("abonement_explain", re.compile(r"\b(?:что\s+(?:это\s+)?(?:такое|за)\s+абонемент\w*|как\s+работает\s+абонемент\w*|в\s+ч[её]м\s+смысл\s+абонемент\w*|(?:расскаж\w*|объясни\w*)[^.?!]{0,30}абонемент\w*)\b", re.I)),
+    ("tariff_why_fit", re.compile(r"\b(?:почему\s+именно|чем\s+(?:именно\s+)?(?:он|этот\s+тариф|тариф)\s+подойд\w*|(?:100|сотк\w*|ста\s+мегабит\w*)\s+(?:нам\s+|мне\s+)?(?:не\s+)?хватит|хватит\s+ли\s+(?:нам\s+|мне\s+)?(?:100|сотк\w*|ста)|подойд[её]т\s+ли\s+(?:нам\s+|мне\s+)?(?:100|сотк\w*|ста)|чем\s+отлича\w*|в\s+ч[её]м\s+разница|какие\s+ещ[её]\s+(?:есть\s+)?тариф\w*|что\s+ещ[её]\s+(?:есть|посовету\w*))\b", re.I)),
+    ("can_switch_tariff", re.compile(r"\b(?:можно\s+(?:ли\s+)?(?:потом\s+|позже\s+)?(?:поменять|сменить|перейти|увеличить|снизить|поднять)\s+(?:тариф\w*|скорост\w*)|если\s+(?:скорости\s+)?не\s+хватит|как\s+(?:потом\s+)?(?:поменять|сменить|увеличить)\s+(?:тариф\w*|скорост\w*))\b", re.I)),
     ("autoprolongation", re.compile(r"\b(?:автопродлен\w*|продл\w*\s+автоматическ\w*|как\s+продлева\w*|что\s+будет\s+после\s+промо)\b", re.I)),
     ("post_promo", re.compile(r"\b(?:после\s+акции|после\s+промо|когда\s+акция\s+законч\w*|на\s+[45]-?[йм]\s+месяц|потом\s+сколько|сколько\s+будем\s+платить|без\s+скачка|абонемент\w*)\b", re.I)),
     ("price_too_high", re.compile(r"\b(?:дорого\w*|подешевле|давайте\s+дешевле|другой\s+тариф|не\s+подходит\s+по\s+цене|снизить\s+цену|дороговат\w*|мягкий\s+старт|на\s+(?:один|1)\s+месяц)\b", re.I)),
@@ -364,6 +405,14 @@ _OBJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("payment_and_freeze", re.compile(r"\b(?:наличн\w*|оплата\s+мастеру|заморозк\w*|в\s+отпуск|блокировк\w*|посуточн\w*|отложенн\w*\s+плат[её]ж)\b", re.I)),
     ("promo_restrictions", re.compile(r"\b(?:кто\s+может\s+подключ\w*|условия\s+акции|ограничения\s+акции|уже\s+был\s+скайн[еэ]т|была\s+подключена)\b", re.I)),
 )
+
+CONSULTATIVE_TOPICS: frozenset[str] = frozenset({
+    "abonement_explain",
+    "tariff_why_fit",
+    "can_switch_tariff",
+    "price_too_high",
+    "post_promo",
+})
 
 STATIC_POLICY_TOPICS: frozenset[str] = frozenset({
     "no_tv",
@@ -395,17 +444,143 @@ def detect_objection_topics(user_text: str, state: ConsultState) -> list[str]:
     return found
 
 
+def build_abonement_explanation(tariff: ScoredTariff | None, *, followup: bool = False) -> str:
+    """Explain SkyNet abonement in plain spoken Russian without dumping numbers all at once."""
+    if tariff is None:
+        return (
+            "Абонемент работает так: вы в личном кабинете оплачиваете интернет сразу за 3 месяца, полгода или год. "
+            "За счёт предоплаты цена за месяц получается заметно ниже помесячной."
+        )
+    p = tariff.price
+    best_abon = _best_monthly_rub(tariff)
+    monthly = int(p.post_promo_monthly_rub)
+    if followup:
+        opts: list[str] = []
+        if p.post_promo_90d_monthly_rub:
+            opts.append(f"{p.post_promo_90d_monthly_rub} рублей на 3 месяца")
+        if p.post_promo_180d_monthly_rub:
+            opts.append(f"{p.post_promo_180d_monthly_rub} на полгода")
+        if p.post_promo_365d_monthly_rub:
+            opts.append(f"{p.post_promo_365d_monthly_rub} на год")
+        opts_str = (", ".join(opts[:-1]) + " и " + opts[-1]) if len(opts) >= 2 else (opts[0] if opts else f"от {best_abon}")
+        return (
+            f"Если проще, вы оплачиваете весь период одним платежом: для {tariff.name} это {opts_str}. "
+            "Срок и тариф потом можно поменять в личном кабинете."
+        )
+    discount_note = "почти вдвое дешевле" if best_abon * 2 <= monthly else "дешевле"
+    return (
+        "Абонемент работает так: вы в личном кабинете оплачиваете интернет сразу за 3 месяца, полгода или год. "
+        f"За счёт этого месяц выходит {discount_note}, от {best_abon} рублей вместо {monthly}."
+    )
+
+
+def build_price_objection_reply(
+    state: ConsultState,
+    top: ScoredTariff | None,
+    cheaper: ScoredTariff | None,
+    *,
+    include_abonement_explain: bool = False,
+) -> str:
+    """Address price objection with abonement savings and a cheaper tariff alternative when available."""
+    if state.coverage and not state.coverage.promo_eligible and cheaper is None:
+        return STATIC_QUESTIONS["soft_start_t100"]
+
+    if top is None:
+        return STATIC_QUESTIONS["soft_start_t100"]
+
+    p = top.price
+    best_abon = _best_monthly_rub(top)
+    monthly = int(p.post_promo_monthly_rub)
+
+    if cheaper is not None:
+        cp = cheaper.price
+        c_abon = _best_monthly_rub(cheaper)
+        if cheaper.is_promo and cp.promo_monthly_rub is not None:
+            c_part = f"{cp.promo_monthly_rub} рублей по акции и от {c_abon} потом"
+        else:
+            c_start = int(cp.post_promo_monthly_rub) + int(cp.connection_fee_30d_rub)
+            c_part = f"первый месяц {c_start} рублей и от {c_abon} по абонементу"
+
+        c_fit = (
+            "его хватает до 8 устройств"
+            if cheaper.speed_mbps <= 100
+            else _short_speed_explainer(cheaper.speed_mbps, state.needs)
+        )
+
+        if include_abonement_explain:
+            return (
+                "По абонементу оплачивается сразу 3 месяца, полгода или год, "
+                f"тогда выйдет от {best_abon} рублей вместо {monthly}. "
+                f"Либо есть {cheaper.name}: {c_part}, {c_fit}."
+            )
+        return (
+            f"По абонементу {top.name} выходит от {best_abon} рублей вместо {monthly}. "
+            f"А если хочется дешевле, есть {cheaper.name}: {c_part}, {c_fit}."
+        )
+
+    if include_abonement_explain:
+        return build_abonement_explanation(top, followup=False)
+    return (
+        f"Можно взять {top.name} по годовому абонементу за {best_abon} {_rub(best_abon)} "
+        f"вместо {monthly} помесячно."
+    )
+
+
+def build_tariff_fit_reply(
+    state: ConsultState,
+    top: ScoredTariff | None,
+    cheaper: ScoredTariff | None,
+    faster: ScoredTariff | None,
+) -> str:
+    """Explain in plain Russian why the recommended speed fits vs an adjacent tier."""
+    if top is None:
+        return "100 мегабит хватает до 8 устройств на фильмы и обычную работу, а 400 дают запас на одновременные созвоны."
+
+    if top.speed_mbps >= 400 and cheaper is not None and cheaper.speed_mbps <= 100:
+        return (
+            f"{cheaper.speed_mbps} мегабит хватает до 8 устройств на фильмы и обычную работу. "
+            f"{top.speed_mbps} мегабит даёт запас, чтобы одновременные видеосозвоны и загрузки не тормозили, плюс включён внешний IP. "
+            f"Оставим {top.name} или посмотрим {cheaper.name}?"
+        )
+    if top.speed_mbps <= 100:
+        if faster is not None:
+            return (
+                "100 мегабит хватает до 8 устройств одновременно: фильмы, соцсети и обычная работа идут без тормозов. "
+                f"Если захочется запас на тяжёлые загрузки, в личном кабинете всегда можно перейти на {faster.name}."
+            )
+        return "100 мегабит спокойно хватает до 8 устройств одновременно на фильмы, соцсети и обычную работу."
+    return f"{top.name}: {top.human_speed_explainer} Скорость потом можно сменить в личном кабинете."
+
+
 def build_objection_reply(topics: list[str], state: ConsultState, catalog: SkyNetCatalog) -> str:
-    """Build concise, verified, jargon-free answer for 1 topic per turn."""
+    """Build concise, verified, jargon-free answer for consultative and policy objections."""
     if not topics:
         return ""
     fragments: list[str] = []
-    top = state.recommendations.top_tariffs[0] if (state.recommendations and state.recommendations.top_tariffs) else None
+    bundle = state.recommendations
+    pool = (bundle.all_scored_tariffs or bundle.top_tariffs) if bundle else []
+    selected_tid = state.order_fields.selected_tariff_id
+    top = next((t for t in pool if t.tariff_id == selected_tid), None) if selected_tid else None
+    if top is None and bundle and bundle.top_tariffs:
+        top = bundle.top_tariffs[0]
+    cheaper = find_cheaper_alternative(bundle, top)
+    faster = find_faster_alternative(bundle, top)
+
+    if "abonement_explain" in topics and "price_too_high" in topics:
+        return build_price_objection_reply(state, top, cheaper, include_abonement_explain=True)
 
     for topic in topics:
         if len(fragments) >= 1:
             break
-        if topic == "no_tv":
+        if topic == "abonement_explain":
+            fragments.append(build_abonement_explanation(top, followup=False))
+        elif topic == "tariff_why_fit":
+            fragments.append(build_tariff_fit_reply(state, top, cheaper, faster))
+        elif topic == "can_switch_tariff":
+            fragments.append(
+                "Скорость и срок оплаты всегда можно поменять в личном кабинете, например начать со ста мегабит и потом поднять до четырёхсот."
+            )
+        elif topic == "no_tv":
             fragments.append(STATIC_QUESTIONS["no_tv_policy"])
         elif topic in ("router_rent_or_buy", "remote_router_setup"):
             fragments.append(STATIC_QUESTIONS["router_buy_and_remote_setup"])
@@ -462,14 +637,7 @@ def build_objection_reply(topics: list[str], state: ConsultState, catalog: SkyNe
                 "На время ремонта есть тариф за 50 рублей в месяц для резервирования линии."
             )
         elif topic == "price_too_high":
-            if state.coverage and not state.coverage.promo_eligible:
-                fragments.append(STATIC_QUESTIONS["soft_start_t100"])
-            elif top is not None:
-                p = top.price
-                best_abon = p.post_promo_365d_monthly_rub or p.post_promo_180d_monthly_rub or p.post_promo_monthly_rub
-                fragments.append(
-                    f"Можно взять {top.name} по годовому абонементу за {best_abon} {_rub(best_abon)} вместо {p.post_promo_monthly_rub} помесячно."
-                )
+            fragments.append(build_price_objection_reply(state, top, cheaper, include_abonement_explain=False))
 
     return " ".join(fragments).strip()
 
