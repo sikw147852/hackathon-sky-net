@@ -1555,3 +1555,79 @@ def test_regression_call_06a4f19f16_multi_option_router_in_confirm_and_clean_com
             storage.close()
 
     asyncio.run(_run())
+
+
+def test_regression_call_27a282b506_post_ticket_time_k_2_chasam_not_corpus(tmp_path):
+    from contracts.schemas import AddressInfo, BuildingStatus, ConsultState, DialogNode
+    from dialog.llm_client import heuristic_extract
+    from geo.spb_resolver import extract_corpus_only_update
+
+    # 1) Clock phrases ("к 2 часам дня", "к двум часам дня") never mimic corpus_only, while real corpus switches still work
+    sample_utterance = "А-а, четвёртый этаж, 161-я квартира. А встретиться мне было бы удобно в понедельник к 2 часам дня."
+    assert extract_corpus_only_update(sample_utterance) is None
+    assert extract_corpus_only_update("К двум часам дня удобно") is None
+    assert extract_corpus_only_update("К 11 часам утра") is None
+    assert extract_corpus_only_update("Переезжаю во второй!") == "2"
+    assert extract_corpus_only_update("Корпус 2") == "2"
+
+    # 2) Heuristic extractor parses floor=4, flat="161", work_date="Понедельник", work_time="13:00–17:00", note="прийти к 14:00"
+    st_exit = ConsultState(
+        session_id="h-exit-slot",
+        node=DialogNode.EXIT,
+        ticket_id="SKY-2026-0043",
+        address=AddressInfo(street="Комендантский проспект", house="32", corpus="1", status=BuildingStatus.READY),
+    )
+    ext = heuristic_extract(sample_utterance, st_exit)
+    assert ext.corpus_only == ""
+    assert ext.floor == 4
+    assert ext.flat == "161"
+    assert ext.work_date == "Понедельник"
+    assert ext.work_time == "13:00–17:00"
+    assert "прийти к 14:00" in ext.comment_for_installer
+
+    # 3) Exact call 27a282b506 flow keeps same ticket & corpus='1' and persists Monday 13:00-17:00 + floor/flat
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "call_27a2.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-27a2", caller_id="c-27a2")
+            await engine.process_turn("s-27a2", "Комендантский проспект, 32, корпус 1.", deliver_immediately=True)
+            await engine.process_turn(
+                "s-27a2",
+                "Три человека, работаем из дома, созвоны, игры и фильмы, гигабитный роутер свой.",
+                deliver_immediately=True,
+            )
+            await engine.process_turn("s-27a2", "Давайте оформим.", deliver_immediately=True)
+            r_ticket = await engine.process_turn(
+                "s-27a2",
+                "Курский Ростислав, +79211111111.",
+                deliver_immediately=True,
+            )
+            assert r_ticket.ticket is not None
+            tid = r_ticket.ticket.ticket_id
+
+            r_slot = await engine.process_turn("s-27a2", sample_utterance, deliver_immediately=True)
+            assert r_slot.ticket is not None and r_slot.ticket.ticket_id == tid
+            assert r_slot.state.ticket_id == tid
+            assert r_slot.state.address.corpus == "1"
+            assert r_slot.state.order_fields.floor == 4
+            assert r_slot.state.order_fields.flat == "161"
+            assert r_slot.state.order_fields.work_date == "Понедельник"
+            assert r_slot.state.order_fields.work_time == "13:00–17:00"
+            assert "прийти к 14:00" in r_slot.state.order_fields.comment_for_installer
+            assert tid in r_slot.reply_text
+            assert "понедельник" in r_slot.reply_text.casefold()
+            assert "13:00" in r_slot.reply_text
+            assert "подойдёт хочу скайнэт" not in r_slot.reply_text.casefold()
+            assert storage._conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 1
+            persisted = storage.get_ticket(tid)
+            assert persisted is not None
+            assert persisted.order_fields.floor == 4
+            assert persisted.order_fields.flat == "161"
+            assert persisted.order_fields.work_date == "Понедельник"
+            assert persisted.order_fields.work_time == "13:00–17:00"
+            assert r_slot.audit is not None and r_slot.audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())

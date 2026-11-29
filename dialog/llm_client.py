@@ -303,6 +303,36 @@ def sanitize_work_date(raw: str | None) -> str:
     return ""
 
 
+_SPOKEN_CLOCK_HOURS: dict[str, int] = {
+    "час": 1,
+    "часу": 1,
+    "двум": 2,
+    "два": 2,
+    "трем": 3,
+    "три": 3,
+    "четырем": 4,
+    "четыре": 4,
+    "пяти": 5,
+    "пять": 5,
+    "шести": 6,
+    "шесть": 6,
+    "семи": 7,
+    "семь": 7,
+    "восьми": 8,
+    "восемь": 8,
+    "девяти": 9,
+    "десяти": 10,
+    "одиннадцати": 11,
+    "двенадцати": 12,
+}
+
+
+def _normalize_spoken_hour(hour: int, period: str = "", explicit_clock: bool = False) -> int:
+    if 1 <= hour <= 8 and (period in ("дня", "вечера") or (explicit_clock and period != "утра")):
+        return hour + 12
+    return hour
+
+
 def _hour_to_canonical_slot(hour: int) -> str:
     if 9 <= hour <= 12:
         return "10:00–13:00"
@@ -336,8 +366,12 @@ def sanitize_work_time(raw: str | None) -> str:
         return "17:00–21:00"
     if _WORK_DATE_PLACEHOLDER_RE.search(low) and not re.search(r"\d", low):
         return ""
-    if m := re.search(r"\b(?:с|к|в|около)?\s*(\d{1,2})(?::(\d{2}))?(?:\s*час\w*)?\b", low):
-        h = int(m.group(1))
+    if m := re.search(r"\b(?:с|к|в|около)?\s*(\d{1,2})(?::(\d{2}))?(?:\s*час\w*)?(?:\s*(утра|дня|вечера))?\b", low):
+        h = _normalize_spoken_hour(
+            int(m.group(1)),
+            m.group(3) or "",
+            explicit_clock=("час" in m.group(0) or bool(m.group(3))),
+        )
         slot = _hour_to_canonical_slot(h)
         if slot:
             return slot
@@ -441,7 +475,7 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
 
     if m := re.search(r"\b(?:кв\.?|квартира|квартиру|кв-?ра)\s*(?:№|номер)?\s*(\d{1,4}[а-яa-z]?)\b", low):
         turn.flat = m.group(1)
-    elif m := re.search(r"\bв\s+(\d{1,4}[а-яa-z]?)\s+квартир[еу]\b", low):
+    elif m := re.search(r"\b(?:в\s+)?(\d{1,4})(?:-[яйе])?\s+квартир[аеу]\b", low):
         turn.flat = m.group(1)
 
     # Needs: people_count
@@ -642,12 +676,41 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         h = int(m.group(1))
         if 10 <= h <= 20:
             turn.work_time = f"{h:02d}:00–21:00"
+    elif m := re.search(
+        r"\b(с|к|в|около)\s*(\d{1,2})(?::(\d{2}))?\s*(?:(час\w*)(?:\s*(утра|дня|вечера))?|(утра|дня|вечера))\b"
+        r"|\b(с|к|в|около)\s*(\d{1,2}):(\d{2})\b",
+        low,
+    ):
+        prep = m.group(1) or m.group(7) or "с"
+        raw_h = int(m.group(2) or m.group(8))
+        period = m.group(5) or m.group(6) or ""
+        h = _normalize_spoken_hour(raw_h, period, explicit_clock=True)
+        slot = _hour_to_canonical_slot(h)
+        if slot:
+            turn.work_time = slot
+            if h not in (10, 13, 17):
+                turn.comment_for_installer = f"прийти {'к' if prep == 'к' else 'с'} {h:02d}:00"
+    elif m := re.search(
+        r"\b(с|к|в|около)\s*(часу?|двум|два|тр[её]м|три|четыр[её]м|четыре|пяти|пять|шести|шесть|семи|семь|восьми|восемь|девяти|десяти|одиннадцати|двенадцати)\s*(?:час\w*)?(?:\s*(утра|дня|вечера))?\b",
+        low,
+    ):
+        prep = m.group(1)
+        tok = m.group(2).replace("ё", "е")
+        period = m.group(3) or ""
+        raw_h = _SPOKEN_CLOCK_HOURS.get(tok, 0)
+        if raw_h:
+            h = _normalize_spoken_hour(raw_h, period, explicit_clock=True)
+            slot = _hour_to_canonical_slot(h)
+            if slot:
+                turn.work_time = slot
+                if h not in (10, 13, 17):
+                    turn.comment_for_installer = f"прийти {'к' if prep == 'к' else 'с'} {h:02d}:00"
     elif (
         re.search(r"\b(?:мастер|время|слот|пораньше|попозже|подъед\w*|приед\w*|получит\w*|график\w*|работа\w*|\d{1,2}:00|\d{1,2}\s*час\w*)\b", low)
         or state.node in (DialogNode.CONFIRM_AND_SLOT, DialogNode.EXIT)
     ) and not re.search(r"\b(?:дом|корп|подъезд|улиц|человек|устройств|комнат|этаж|кв|кварт|рубл|₽|мегабит|мбит|лет|года|год)\b", low):
         if m := re.search(r"\b(?:с|к|в|около)\s*(\d{1,2})(?::(\d{2}))?(?:\s*час\w*)?\b", low):
-            h = int(m.group(1))
+            h = _normalize_spoken_hour(int(m.group(1)), explicit_clock=True)
             slot = _hour_to_canonical_slot(h)
             if slot:
                 turn.work_time = slot
@@ -1361,6 +1424,16 @@ class OpenAICompatibleExtractor:
                     or (merged_parsed and merged_parsed.street)
                     or not state.address.street
                     or not state.address.house
+                ):
+                    merged.pop("corpus_only", None)
+                elif (
+                    state.ticket_id
+                    and merged.get("corpus_only")
+                    and not re.search(r"\b(?:корпус\w*|корп\.?|переезжа\w*|переехал\w*)\b", user_text.casefold())
+                    and (
+                        any(merged.get(k) for k in ("work_date", "work_time", "floor", "flat"))
+                        or bool(re.search(r"\b(?:час\w*|встрет\w*|удобн\w*)\b", user_text.casefold()))
+                    )
                 ):
                     merged.pop("corpus_only", None)
                 if str(merged.get("raw_address") or "").strip() and coerced.get("address_rejected") and heur_has_full_addr:
