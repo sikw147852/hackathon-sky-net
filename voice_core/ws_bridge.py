@@ -40,6 +40,19 @@ def _engine_supports_pre_extracted(engine: Any) -> bool:
     )
 
 
+def _engine_supports_start_channel(engine: Any) -> bool:
+    start_fn = getattr(engine, "start_session", None)
+    if start_fn is None:
+        return False
+    try:
+        params = inspect.signature(start_fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return "channel" in params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
 def _engine_supports_snapshot(engine: Any) -> bool:
     return callable(getattr(engine, "snapshot_session", None)) and callable(
         getattr(engine, "restore_session", None)
@@ -1159,7 +1172,10 @@ class VoiceSessionOrchestrator:
         stt_consumer_task = asyncio.create_task(_stt_consumer())
 
         try:
-            start_res = await self.engine.start_session(session_id, caller_id=caller_id)
+            if _engine_supports_start_channel(self.engine):
+                start_res = await self.engine.start_session(session_id, caller_id=caller_id, channel="voice")
+            else:
+                start_res = await self.engine.start_session(session_id, caller_id=caller_id)
             _log_rec("session_start", {
                 "session_id": session_id,
                 "caller_id": caller_id,
@@ -1235,16 +1251,39 @@ class VoiceSessionOrchestrator:
             outbound_task.cancel()
             with suppress(BaseException):
                 await outbound_task
-            if recorder is not None:
-                ctx = self.engine.get_context(session_id)
-                final_audit = last_audit
-                if final_audit is None and ctx is not None and any(t.role == "user" for t in ctx.transcript):
-                    with suppress(Exception):
-                        final_audit = self.engine.auditor.audit(ctx, self.engine.catalog, last_ticket)
+            ctx = self.engine.get_context(session_id) if hasattr(self.engine, "get_context") else None
+            final_audit = last_audit
+            if (
+                final_audit is None
+                and ctx is not None
+                and hasattr(self.engine, "auditor")
+                and hasattr(self.engine, "catalog")
+                and any(t.role == "user" for t in ctx.transcript)
+            ):
                 with suppress(Exception):
-                    await asyncio.to_thread(
+                    final_audit = self.engine.auditor.audit(ctx, self.engine.catalog, last_ticket)
+            analysis: dict[str, Any] | None = None
+            if recorder is not None:
+                with suppress(Exception):
+                    analysis = await asyncio.to_thread(
                         recorder.finalize,
                         audit=final_audit,
                         ticket=last_ticket,
                         consult_state=ctx.state if ctx is not None else None,
+                    )
+            storage = getattr(self.engine, "storage", None)
+            if storage is not None and hasattr(storage, "update_session_voice_metrics"):
+                with suppress(Exception):
+                    lat_p50 = (
+                        (analysis.get("latency_summary") or {}).get("p50_e2e_ms")
+                        if isinstance(analysis, dict)
+                        else None
+                    )
+                    storage.update_session_voice_metrics(
+                        session_id,
+                        channel="voice",
+                        duration_s=analysis.get("duration_s") if isinstance(analysis, dict) else None,
+                        latency_p50_ms=lat_p50,
+                        barge_in_count=analysis.get("barge_in_count") if isinstance(analysis, dict) else None,
+                        audit=final_audit,
                     )
