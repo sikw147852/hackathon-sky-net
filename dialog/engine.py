@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
+import logging
 import re
 import secrets
 from typing import Any, Awaitable, Callable
+
+_log = logging.getLogger("dialog.engine")
 
 from contracts.schemas import (
     AddressInfo,
@@ -224,6 +228,8 @@ class MarinaDialogEngine:
             if ctx.state.node == DialogNode.CONFIRM_AND_SLOT and ctx.state.conditions_confirmed:
                 ctx.asked_order_fields = True
             self.storage.save_session_checkpoint(ctx.state, completed=bool(ctx.state.ticket_id))
+            if ctx.state.ticket_id or ctx.state.post_promo_explained:
+                self._record_analytics(ctx)
         else:
             if offer_matches and offer is not None:
                 offer.delivered = False
@@ -282,7 +288,88 @@ class MarinaDialogEngine:
         ctx.reset_for_address_change()
         state.node = DialogNode.ADDRESS_CHECK
 
-    async def start_session(self, session_id: str, *, caller_id: str = "") -> DialogTurnResult:
+    def _record_analytics(
+        self,
+        ctx: DialogRuntimeContext,
+        *,
+        ticket: TicketRecord | None = None,
+        audit: AuditReport | None = None,
+    ) -> None:
+        """Persist PII-free session telemetry snapshot without ever interrupting the dialog turn."""
+        try:
+            ctx.last_ticket = ticket or ctx.last_ticket
+            ctx.last_audit = audit or ctx.last_audit
+            upsert_fn = getattr(self.storage, "upsert_session_analytics", None)
+            if upsert_fn is None:
+                return
+            state = ctx.state
+            eff_ticket = ticket or ctx.last_ticket
+            eff_audit = audit or ctx.last_audit
+            now_iso = datetime.now(timezone.utc).isoformat()
+            total_due = (
+                state.order_fields.total_due_on_connect_rub
+                if (
+                    (eff_ticket and eff_ticket.ticket_type == TicketType.ORDER)
+                    or (state.coverage and state.coverage.status == BuildingStatus.READY)
+                )
+                else None
+            )
+            record: dict[str, Any] = {
+                "session_id": state.session_id,
+                "source": ctx.source,
+                "channel": ctx.channel,
+                "created_at": now_iso,
+                "updated_at": now_iso,
+                "intent": state.intent.value,
+                "final_node": state.node.value,
+                "building_status": state.coverage.status.value if state.coverage else "UNCHECKED",
+                "city": state.address.city,
+                "street": state.address.street,
+                "house": state.address.house,
+                "corpus": state.address.corpus,
+                "address_label": state.address.normalized_label,
+                "address_checked": int(state.coverage is not None),
+                "recommended": int(state.recommendations is not None and bool(state.recommendations.top_tariffs)),
+                "post_promo_explained": int(bool(state.post_promo_explained)),
+                "conditions_confirmed": int(bool(state.conditions_confirmed)),
+                "resumed_from_checkpoint": int(bool(ctx.resumed_from_checkpoint)),
+                "address_switched": int(bool(ctx.address_switched)),
+                "tariff_switched": int(bool(ctx.tariff_switched)),
+                "router_warning": int(bool(state.recommendations and state.recommendations.router_warning)),
+                "promo_eligible": (1 if state.coverage.promo_eligible else 0) if state.coverage else None,
+                "max_mbps": int(state.coverage.max_mbps) if state.coverage else 0,
+                "requested_tariff_id": str(state.needs.requested_tariff_id or ""),
+                "requested_tariff_verdict": (
+                    str(state.recommendations.requested_tariff_check.verdict_code)
+                    if (state.recommendations and state.recommendations.requested_tariff_check)
+                    else ""
+                ),
+                "selected_tariff_id": str(state.order_fields.selected_tariff_id or ""),
+                "selected_payment_period": str(state.order_fields.selected_payment_period or ""),
+                "selected_devices": list(state.order_fields.selected_device_ids or []),
+                "needs": state.needs.model_dump(exclude={"notes"}),
+                "objections": sorted(ctx.all_objections_seen),
+                "ticket_id": eff_ticket.ticket_id if eff_ticket else str(state.ticket_id or ""),
+                "ticket_type": eff_ticket.ticket_type.value if eff_ticket else "",
+                "agreement_status": eff_ticket.agreement_status.value if eff_ticket else "",
+                "total_due_rub": total_due,
+                "audit_score": eff_audit.score if eff_audit else None,
+                "audit_passed_critical": (1 if eff_audit.passed_all_critical else 0) if eff_audit else None,
+                "audit_checks": [c.model_dump() for c in eff_audit.checks] if eff_audit else [],
+                "turns_count": sum(1 for t in ctx.transcript if t.role == "user"),
+            }
+            upsert_fn(record)
+        except Exception as exc:
+            _log.debug("Analytics record failed: %s", exc)
+
+    async def start_session(
+        self,
+        session_id: str,
+        *,
+        caller_id: str = "",
+        source: str = "live",
+        channel: str = "chat",
+    ) -> DialogTurnResult:
         resumed = self.storage.load_resumable_session(caller_id, ttl_minutes=30) if caller_id else None
         if resumed is not None:
             orig_sid = resumed.session_id
@@ -295,10 +382,14 @@ class MarinaDialogEngine:
                 resumed_source_session_id=orig_sid,
                 presented_tariffs=False,
                 last_reply_source="greeting",
+                source=source,
+                channel=channel,
+                initial_recommended_tariff_id=str(resumed.order_fields.selected_tariff_id or ""),
             )
             reply = build_resume_greeting(resumed)
             ctx.add_assistant_turn(reply)
             self._sessions[session_id] = ctx
+            self._record_analytics(ctx)
             return DialogTurnResult(
                 session_id=session_id,
                 reply_text=reply,
@@ -307,9 +398,15 @@ class MarinaDialogEngine:
             )
 
         state = ConsultState(session_id=session_id, caller_id=caller_id, node=DialogNode.GREETING_ROUTER)
-        ctx = DialogRuntimeContext(state=state, last_reply_source="greeting")
+        ctx = DialogRuntimeContext(
+            state=state,
+            last_reply_source="greeting",
+            source=source,
+            channel=channel,
+        )
         ctx.add_assistant_turn(GREETING_PHRASE)
         self._sessions[session_id] = ctx
+        self._record_analytics(ctx)
         return DialogTurnResult(session_id=session_id, reply_text=GREETING_PHRASE, state=state)
 
     def _mark_checkpoints_completed(self, ctx: DialogRuntimeContext, session_id: str, caller_id: str) -> None:
@@ -678,6 +775,7 @@ class MarinaDialogEngine:
             ctx.add_assistant_turn(reply)
             if deliver_immediately:
                 self.mark_reply_delivered(session_id, reply, 1.0)
+            self._record_analytics(ctx)
             return DialogTurnResult(
                 session_id=session_id,
                 reply_text=reply,
@@ -721,6 +819,7 @@ class MarinaDialogEngine:
                     ctx.add_assistant_turn(reply)
                     if deliver_immediately:
                         self.mark_reply_delivered(session_id, reply, 1.0)
+                    self._record_analytics(ctx)
                     return DialogTurnResult(
                         session_id=session_id,
                         reply_text=reply,
@@ -762,6 +861,7 @@ class MarinaDialogEngine:
                     self.mark_reply_delivered(session_id, reply, 1.0)
                 else:
                     self.storage.save_session_checkpoint(state, completed=False)
+                self._record_analytics(ctx)
                 return DialogTurnResult(
                     session_id=session_id,
                     reply_text=reply,
@@ -778,6 +878,7 @@ class MarinaDialogEngine:
                     reprompt = "Извините, не расслышала. Продолжим прошлый подбор интернета или начнём заново?"
                 ctx.last_reply_source = "resume_reprompt"
                 ctx.add_assistant_turn(reprompt)
+                self._record_analytics(ctx)
                 return DialogTurnResult(
                     session_id=session_id,
                     reply_text=reprompt,
@@ -804,6 +905,7 @@ class MarinaDialogEngine:
             else ()
         )
         objection_topics = detect_objection_topics(clean_text, state)
+        ctx.all_objections_seen.update(objection_topics)
         explicit_submit = is_explicit_submit(clean_text)
         asked_recorded_address = bool(_ASK_RECORDED_ADDRESS_RE.search(clean_text))
 
@@ -855,6 +957,7 @@ class MarinaDialogEngine:
                     ticket=None,
                 )
                 ctx.add_assistant_turn(reply)
+                self._record_analytics(ctx)
                 return DialogTurnResult(
                     session_id=session_id,
                     reply_text=reply,
@@ -931,6 +1034,7 @@ class MarinaDialogEngine:
                 self.mark_reply_delivered(session_id, reply, 1.0)
             else:
                 self.storage.save_session_checkpoint(state, completed=False)
+            self._record_analytics(ctx)
             return DialogTurnResult(session_id=session_id, reply_text=reply, state=state)
 
         if extracted.intent and state.intent == IntentType.UNKNOWN:
@@ -961,6 +1065,7 @@ class MarinaDialogEngine:
                 self.mark_reply_delivered(session_id, reply, 1.0)
             audit = self.auditor.audit(ctx, self.catalog, ticket)
             self._mark_checkpoints_completed(ctx, state.session_id, state.caller_id)
+            self._record_analytics(ctx, ticket=ticket, audit=audit)
             return DialogTurnResult(
                 session_id=session_id,
                 reply_text=reply,
@@ -1041,6 +1146,8 @@ class MarinaDialogEngine:
 
         if address_updated:
             ctx.reset_for_address_change()
+        if address_reset_this_turn or (address_updated and had_prev_address):
+            ctx.address_switched = True
 
         # Merge customer needs & order contact fields
         self._merge_needs_and_fields(ctx, state, extracted, clean_text)
@@ -1090,6 +1197,14 @@ class MarinaDialogEngine:
                 )
                 state.recommendations = recommend(state.needs, eff_coverage, self.catalog)
                 self._sync_order_selection(ctx, state, extracted)
+                if not ctx.initial_recommended_tariff_id and state.order_fields.selected_tariff_id:
+                    ctx.initial_recommended_tariff_id = state.order_fields.selected_tariff_id
+                elif (
+                    ctx.initial_recommended_tariff_id
+                    and state.order_fields.selected_tariff_id
+                    and state.order_fields.selected_tariff_id != ctx.initial_recommended_tariff_id
+                ):
+                    ctx.tariff_switched = True
                 rec_updated_now = True
 
         # Handle explicit decline on UNKNOWN / PLANNED / B2B_ONLY check request
@@ -1332,6 +1447,7 @@ class MarinaDialogEngine:
             self._mark_checkpoints_completed(ctx, state.session_id, state.caller_id)
         else:
             self.storage.save_session_checkpoint(state, completed=False)
+        self._record_analytics(ctx, ticket=ticket, audit=audit)
 
         return DialogTurnResult(
             session_id=session_id,

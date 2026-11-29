@@ -1,5 +1,6 @@
 import { VoiceAudioEngine } from "/static/voice-audio.js";
 import { FLAG_TITLES, SCENARIOS, buildLiveSnapshot, escapeHtml } from "/static/snapshot-adapter.js";
+import { createAnalyticsController } from "/static/analytics-view.js";
 
 const FILLER_LABELS = {
   check_address: "Проверяет базу адресов…",
@@ -32,7 +33,7 @@ const initialScenario =
 
 const state = {
   theme: params.get("theme") === "light" ? "light" : "dark",
-  view: params.get("view") === "board" ? "board" : "single",
+  view: params.get("view") === "board" ? "board" : params.get("view") === "analytics" ? "analytics" : "single",
   scenarioId: initialScenario,
   cleanMode: params.get("clean") === "1",
   actionDone: {},
@@ -70,10 +71,12 @@ const live = {
 const el = {
   html: document.documentElement,
   tabSingle: document.getElementById("tabSingle"),
+  tabAnalytics: document.getElementById("tabAnalytics"),
   tabBoard: document.getElementById("tabBoard"),
   btnDark: document.getElementById("btnDark"),
   btnLight: document.getElementById("btnLight"),
   singleView: document.getElementById("singleView"),
+  analyticsView: document.getElementById("analyticsView"),
   boardView: document.getElementById("boardView"),
   scenarioBar: document.getElementById("scenarioBar"),
   callHeadline: document.getElementById("callHeadline"),
@@ -101,6 +104,11 @@ const el = {
   liveTurnForm: document.getElementById("liveTurnForm"),
   liveTurnInput: document.getElementById("liveTurnInput"),
 };
+
+const analyticsCtrl = createAnalyticsController({
+  onGoToCall: () => setView("single"),
+  onOpenAnalytics: () => setView("analytics"),
+});
 
 // ─── React Bits Sound Lab–Inspired Glass Silk-Wave Orb ───────────────────────
 const orbEngine = (() => {
@@ -556,12 +564,19 @@ function setTheme(theme) {
 function setView(view) {
   state.view = view;
   const isSingle = view === "single";
+  const isAnalytics = view === "analytics";
+  const isBoard = view === "board";
   el.singleView.classList.toggle("is-hidden", !isSingle);
-  el.boardView.classList.toggle("is-hidden", isSingle);
+  if (el.analyticsView) el.analyticsView.classList.toggle("is-hidden", !isAnalytics);
+  el.boardView.classList.toggle("is-hidden", !isBoard);
   el.tabSingle.setAttribute("aria-selected", String(isSingle));
-  el.tabBoard.setAttribute("aria-selected", String(!isSingle));
-  if (!isSingle && el.boardGrid.children.length === 0) {
+  if (el.tabAnalytics) el.tabAnalytics.setAttribute("aria-selected", String(isAnalytics));
+  el.tabBoard.setAttribute("aria-selected", String(isBoard));
+  if (isBoard && el.boardGrid.children.length === 0) {
     renderBoard();
+  }
+  if (isAnalytics) {
+    analyticsCtrl.load({ force: true });
   }
 }
 
@@ -1001,10 +1016,14 @@ async function fetchPostCallAnalysis(targetSessionId) {
           live.messages.push({ who: "system", tone: hasIssue ? "warn" : "success", text: lineText });
         }
         render();
+        analyticsCtrl.markDirty();
+        analyticsCtrl.refreshPulse();
         return;
       }
     } catch {}
   }
+  analyticsCtrl.markDirty();
+  analyticsCtrl.refreshPulse();
 }
 
 async function disconnectLiveCall({ markDropped = false } = {}) {
@@ -1031,6 +1050,10 @@ async function disconnectLiveCall({ markDropped = false } = {}) {
     live.dropped = true;
   }
   render();
+  if (hadMessages) {
+    analyticsCtrl.markDirty();
+    analyticsCtrl.refreshPulse();
+  }
   if (hadMessages && closedSessionId && !markDropped) {
     fetchPostCallAnalysis(closedSessionId);
   }
@@ -1091,6 +1114,10 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
     orbEngine.setActivity("idle");
     stopCallTimer();
     render();
+    if (hadMessages) {
+      analyticsCtrl.markDirty();
+      analyticsCtrl.refreshPulse();
+    }
     if (hadMessages && closedSessionId && !live.dropped) {
       fetchPostCallAnalysis(closedSessionId);
     }
@@ -1146,6 +1173,8 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
         res("session_resumed");
       }
       render();
+      analyticsCtrl.markDirty();
+      analyticsCtrl.refreshPulse();
     } else if (msg.type === "transcript") {
       const text = String(msg.payload?.text || "").trim();
       const isFinal = msg.payload?.is_final !== false;
@@ -1220,9 +1249,13 @@ async function connectLiveCall({ preserveTranscript = false, callerIdOverride = 
       }
       orbEngine.pulse(1.0);
       render();
+      analyticsCtrl.markDirty();
+      analyticsCtrl.refreshPulse();
     } else if (msg.type === "audit_report") {
       live.audit = msg.payload;
       render();
+      analyticsCtrl.markDirty();
+      analyticsCtrl.refreshPulse();
     } else if (msg.type === "error") {
       live.messages.push({ who: "system", tone: "danger", text: `Ошибка: ${msg.payload?.detail || "неизвестный сбой"}` });
       render();
@@ -1348,6 +1381,7 @@ async function loadHealth(retryCount = 0) {
 
 // ─── Event Wiring ────────────────────────────────────────────────────────────
 el.tabSingle.addEventListener("click", () => setView("single"));
+if (el.tabAnalytics) el.tabAnalytics.addEventListener("click", () => setView("analytics"));
 el.tabBoard.addEventListener("click", () => setView("board"));
 el.btnReturnSingle.addEventListener("click", () => setView("single"));
 el.btnDark.addEventListener("click", () => setTheme("dark"));
@@ -1492,9 +1526,11 @@ window.addEventListener("keydown", (e) => {
 if (el.liveCallerInput) {
   el.liveCallerInput.value = "";
 }
+analyticsCtrl.init();
 setTheme(state.theme);
 setView(state.view);
 setCleanMode(state.cleanMode);
 renderBoard();
 render();
 loadHealth();
+analyticsCtrl.refreshPulse();

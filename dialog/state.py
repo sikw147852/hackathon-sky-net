@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import re
 import time
 
-from contracts.schemas import ConsultState
+from contracts.schemas import AuditReport, ConsultState, TicketRecord
 
 
 @dataclass
@@ -85,6 +85,14 @@ class DialogRuntimeContext:
     last_reply_fallback_reason: str = ""
     heard_check_count: int = 0
     declined_non_ready_check: bool = False
+    source: str = "live"
+    channel: str = "chat"
+    address_switched: bool = False
+    tariff_switched: bool = False
+    initial_recommended_tariff_id: str = ""
+    all_objections_seen: set[str] = field(default_factory=set)
+    last_audit: AuditReport | None = None
+    last_ticket: TicketRecord | None = None
 
     def get_delivered_offer(self) -> PendingOffer | None:
         if self.pending_offer is not None and self.pending_offer.delivered:
@@ -129,6 +137,12 @@ class DialogRuntimeContext:
         self.heard_check_count = 0
         self.declined_non_ready_check = False
         self.last_reply_fallback_reason = ""
+        self.address_switched = False
+        self.tariff_switched = False
+        self.initial_recommended_tariff_id = ""
+        self.all_objections_seen.clear()
+        self.last_audit = None
+        self.last_ticket = None
 
     def last_completed_assistant_text(self) -> str:
         """Return text of the most recent non-interrupted assistant turn for anti-repeat checks."""

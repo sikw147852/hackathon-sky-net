@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import uuid
 
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, HTTPException, Response, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.config import AppSettings
 from dialog.engine import MarinaDialogEngine
 from dialog.llm_client import OpenAICompatibleExtractor
+from skynet_domain.analytics import build_analytics_summary, export_analytics_csv, seed_demo_analytics
 from skynet_domain.catalog import SkyNetCatalog
 from skynet_domain.coverage import CoverageService
 from skynet_domain.storage import SkyNetStorage
@@ -220,6 +221,34 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
         if wav_path.is_file():
             return FileResponse(wav_path, media_type="audio/wav", filename=f"{call_id}.wav")
         raise HTTPException(status_code=404, detail="Call audio not found")
+
+    _allowed_analytics_sources = {"all", "live", "arena_demo"}
+
+    @app.get("/api/analytics/summary")
+    async def analytics_summary(source: str = "all"):
+        if source not in _allowed_analytics_sources:
+            raise HTTPException(status_code=400, detail="Invalid source")
+        return build_analytics_summary(storage, catalog, call_logs_dir, source=source)
+
+    @app.get("/api/analytics/export.csv")
+    async def analytics_export_csv(source: str = "all"):
+        if source not in _allowed_analytics_sources:
+            raise HTTPException(status_code=400, detail="Invalid source")
+        csv_text = export_analytics_csv(storage, catalog, source=source)
+        return Response(
+            content=csv_text.encode("utf-8"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="skynet-analytics.csv"'},
+        )
+
+    @app.post("/api/analytics/seed-demo")
+    async def analytics_seed_demo():
+        seeded = await seed_demo_analytics(storage, catalog, coverage, call_logs_dir=call_logs_dir)
+        return seeded
+
+    @app.delete("/api/analytics/demo")
+    async def analytics_delete_demo():
+        return {"deleted": storage.delete_demo_analytics()}
 
     @app.websocket("/ws/voice/{session_id}")
     async def voice_ws(websocket: WebSocket, session_id: str, caller_id: str = ""):
