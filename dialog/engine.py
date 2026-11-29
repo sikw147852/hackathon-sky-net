@@ -42,6 +42,7 @@ from dialog.flows import (
     build_payment_summary,
     build_price_objection_reply,
     build_resume_greeting,
+    build_tariff_details_reply,
     build_tariff_fit_reply,
     detect_objection_topics,
     equipment_spoken_meta,
@@ -54,7 +55,9 @@ from dialog.flows import (
     has_required_contact_fields,
     missing_order_fields_ru,
     required_action,
+    retrieve_skynet_kb_facts,
     select_next_node,
+    tariff_device_capacity,
     tariff_plain_guide,
 )
 from dialog.llm_client import (
@@ -111,6 +114,14 @@ _SOFT_DECLINE_NO_PRICE_RE = re.compile(
 )
 _PRICE_REJECTION_CUE_RE = re.compile(
     r"\b(?:дорого\w*|подешевле|дешевле|тратить\s+много|много\s+денег|переплач\w*|побюджетн\w*|другой\s+тариф|бюджет)\b",
+    re.I,
+)
+_KB_OR_TARIFF_QUESTION_RE = re.compile(
+    r"\b(?:тариф\w*|скорост\w*|мегабит\w*|гигабит\w*|устройств\w*|входит|подробн\w*|"
+    r"тв|канал\w*|иви|подключ\w*|кабел\w*|мастер\w*|монтажник\w*|замороз\w*|отпуск\w*|пауз\w*|"
+    r"оплат\w*|абонемент\w*|цен\w*|рубл\w*|акци\w*|бонус\w*|ремонт\w*|айпи|ip|приставк\w*|модул\w*|"
+    r"аренд\w*|рассрочк\w*|стоит\w*|сколько|что\s+(?:это|там|входит|значит|ещ[её])|"
+    r"как\s+(?:происход\w*|работа\w*|подключ\w*|плат\w*)|можно\s+ли)\b",
     re.I,
 )
 from dialog.state import DialogRuntimeContext, PendingOffer
@@ -649,6 +660,12 @@ class MarinaDialogEngine:
             alt = f"{build_payment_explanation(state, active)} Если нужно, расскажу подробнее про абонемент. Понятно объяснила?"
         elif "abonement_explain" in objection_topics:
             alt = f"{build_abonement_explanation(active, followup=True)} Понятно объяснила?"
+        elif "tariff_details" in objection_topics and active is not None:
+            alt = (
+                f"На {active.name} скорость {active.speed_mbps} мегабит в секунду, "
+                f"хватает на {tariff_device_capacity(active.speed_mbps)}. "
+                "Остались вопросы или переходим к оформлению?"
+            )
         elif "tariff_why_fit" in objection_topics:
             alt = build_tariff_fit_reply(state, active, cheaper, faster, include_price_comparison=True)
         elif "large_flat_mesh" in objection_topics:
@@ -741,6 +758,7 @@ class MarinaDialogEngine:
         grounded_ctx = self._build_reply_grounded_context(
             state,
             ctx=ctx,
+            user_text=user_text,
             ticket=ticket,
             objection_topics=objection_topics,
             address_updated=address_updated,
@@ -1000,12 +1018,14 @@ class MarinaDialogEngine:
             and not _PRICE_REJECTION_CUE_RE.search(low_clean)
             and not explicit_submit
         )
-        user_asks_qa = bool("?" in clean_text or _USER_EXPLAIN_OR_QA_RE.search(low_clean))
+        is_kb_or_tariff_q = bool(_KB_OR_TARIFF_QUESTION_RE.search(low_clean))
+        user_asks_explanation = bool(_USER_EXPLAIN_OR_QA_RE.search(low_clean))
+        user_asks_qa = bool("?" in clean_text or user_asks_explanation or (is_kb_or_tariff_q and not explicit_submit))
         if (
             ctx.presented_tariffs
             and state.recommendations is not None
             and (
-                any(t in ("tariff_why_fit", "can_switch_tariff", "payment_explain") for t in objection_topics)
+                any(t in ("tariff_details", "tariff_why_fit", "can_switch_tariff", "payment_explain") for t in objection_topics)
                 or _USER_EXPLAIN_OR_QA_RE.search(low_clean)
                 or "?" in clean_text
             )
@@ -1380,7 +1400,7 @@ class MarinaDialogEngine:
         client_consents = (
             (explicit_submit or extracted.confirm_order)
             and not is_question
-            and not user_asks_qa
+            and not user_asks_explanation
             and not hesitating
             and not is_soft_decline
             and not extracted.reject_offer
@@ -1507,6 +1527,7 @@ class MarinaDialogEngine:
         facts_changed_this_turn = bool(cov_checked_now or rec_changed or (ticket is not None))
         is_off_route_question = bool(
             is_question
+            and not is_kb_or_tariff_q
             and not facts_changed_this_turn
             and not extracted.raw_address
             and not extracted.corpus_only
@@ -1536,6 +1557,7 @@ class MarinaDialogEngine:
             and (extracted.budget_post_promo_max_rub is None)
             and (not hesitating)
             and (not is_soft_decline)
+            and (not is_kb_or_tariff_q)
             and not any(t in CONSULTATIVE_TOPICS for t in objection_topics)
             and is_side_turn
         )
@@ -1546,6 +1568,7 @@ class MarinaDialogEngine:
             state,
             extracted,
             objection_topics,
+            user_text=clean_text,
             address_updated=changed_from_prev_address,
             address_reset=address_reset_this_turn,
             asked_recorded_address=asked_recorded_address,
@@ -2356,6 +2379,7 @@ class MarinaDialogEngine:
         ext: ExtractedTurn,
         objection_topics: list[str],
         *,
+        user_text: str = "",
         address_updated: bool = False,
         address_reset: bool = False,
         asked_recorded_address: bool = False,
@@ -2525,6 +2549,12 @@ class MarinaDialogEngine:
                 ctx.handled_objections.add("payment_explain")
                 return f"{draft} Понятно объяснила?".strip(), True
 
+            if "tariff_details" in objection_topics:
+                draft = build_tariff_details_reply(state, active_tariff)
+                ctx.handled_objections.add("tariff_details")
+                tail = "Что-то ещё подсказать или проверим роутер?" if required_action(state, ctx) == "ask_router" else "Что-то ещё рассказать или переходим к оформлению?"
+                return f"{draft} {tail}".strip(), True
+
             if "abonement_explain" in objection_topics:
                 followup = "abonement_explain" in ctx.handled_objections
                 draft = build_abonement_explanation(active_tariff, followup=followup)
@@ -2669,6 +2699,10 @@ class MarinaDialogEngine:
                 and not ext.asks_post_promo
                 and not ext.reject_offer
             ):
+                if user_text and "?" in user_text:
+                    kb_ans = retrieve_skynet_kb_facts(user_text, objection_topics, state, limit=1)
+                    if kb_ans:
+                        return f"{kb_ans[0]} {_followup_tail()}".strip(), True
                 if state.needs.has_own_router is True:
                     if bundle.router_warning and top.speed_mbps >= 400 and "old_router" not in ctx.handled_objections:
                         return (
@@ -2702,6 +2736,7 @@ class MarinaDialogEngine:
         state: ConsultState,
         *,
         ctx: DialogRuntimeContext | None = None,
+        user_text: str = "",
         ticket: TicketRecord | None,
         objection_topics: list[str],
         address_updated: bool,
@@ -2758,6 +2793,23 @@ class MarinaDialogEngine:
             faster = find_faster_alternative(state.recommendations, active_tariff)
             if active_tariff is not None:
                 res["selected_tariff_name"] = active_tariff.name
+                res["selected_tariff_dossier"] = {
+                    "name": active_tariff.name,
+                    "speed_mbps": active_tariff.speed_mbps,
+                    "devices_capacity": tariff_device_capacity(active_tariff.speed_mbps),
+                    "plain_guide": tariff_plain_guide(active_tariff.tariff_id, active_tariff.speed_mbps),
+                    "promo_monthly_rub": active_tariff.price.promo_monthly_rub,
+                    "promo_days": active_tariff.price.promo_days,
+                    "activation_deposit_rub": active_tariff.price.activation_deposit_rub,
+                    "post_promo_tariff_name": active_tariff.post_promo_tariff_name,
+                    "post_promo_monthly_rub": active_tariff.price.post_promo_monthly_rub,
+                    "post_promo_90d_monthly_rub": active_tariff.price.post_promo_90d_monthly_rub,
+                    "post_promo_180d_monthly_rub": active_tariff.price.post_promo_180d_monthly_rub,
+                    "post_promo_365d_monthly_rub": active_tariff.price.post_promo_365d_monthly_rub,
+                    "includes_external_ip": active_tariff.includes_external_ip,
+                    "included_extras": list(active_tariff.included_extras),
+                    "restrictions": list(active_tariff.restrictions[:3]),
+                }
             res["top_tariffs"] = [
                 {
                     "name": t.name,
@@ -2809,6 +2861,7 @@ class MarinaDialogEngine:
                 avail_summary.append({
                     "name": t.name,
                     "speed_mbps": t.speed_mbps,
+                    "devices_capacity": tariff_device_capacity(t.speed_mbps),
                     "promo_monthly_rub": t.price.promo_monthly_rub,
                     "promo_days": t.price.promo_days,
                     "activation_deposit_rub": t.price.activation_deposit_rub,
@@ -2817,6 +2870,7 @@ class MarinaDialogEngine:
                     "post_promo_180d_monthly_rub": t.price.post_promo_180d_monthly_rub,
                     "post_promo_365d_monthly_rub": t.price.post_promo_365d_monthly_rub,
                     "includes_external_ip": t.includes_external_ip,
+                    "included_extras": list(t.included_extras),
                     "plain_guide": tariff_plain_guide(t.tariff_id, t.speed_mbps),
                 })
                 if len(avail_summary) >= 4:
@@ -2844,6 +2898,9 @@ class MarinaDialogEngine:
                     "verdict": state.recommendations.requested_tariff_check.verdict_code,
                     "explanation": state.recommendations.requested_tariff_check.spoken_explanation,
                 }
+        kb_facts = retrieve_skynet_kb_facts(user_text, objection_topics, state)
+        if kb_facts:
+            res["kb_facts"] = kb_facts
         if (
             state.node in (DialogNode.CONFIRM_AND_SLOT, DialogNode.EXIT)
             or "uk_schedule" in objection_topics
@@ -3145,7 +3202,11 @@ class MarinaDialogEngine:
                 ):
                     return False, "missing_check_offer"
             elif act == "confirm_offer":
-                if "?" not in reply and not any(k in low for k in ("оформ", "подход", "устраива", "заявк", "выбира", "подтверд", "переход", "остав", "продолж")):
+                if (
+                    not is_consultative_branch
+                    and "?" not in reply
+                    and not any(k in low for k in ("оформ", "подход", "устраива", "заявк", "выбира", "подтверд", "переход", "остав", "продолж"))
+                ):
                     return False, "missing_confirm_prompt"
 
         if fast_path:

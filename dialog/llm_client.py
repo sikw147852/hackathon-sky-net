@@ -1455,7 +1455,7 @@ class OpenAICompatibleExtractor:
             self.last_reply_ttft_ms = ttft_ms
 
         is_consult_qa = grounded_context.get("response_mode") == "consultative_qa"
-        reply_max_tokens = 240 if is_consult_qa else 140
+        reply_max_tokens = 300 if is_consult_qa else 140
         reply_temp = 0.45 if is_consult_qa else 0.35
         try:
             if type(self)._post_chat_completion is OpenAICompatibleExtractor._post_chat_completion:

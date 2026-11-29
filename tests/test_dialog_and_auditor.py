@@ -1338,3 +1338,98 @@ def test_regression_consultative_qa_plain_guides_stepdown_and_no_router_loop(tmp
             storage.close()
 
     asyncio.run(_run())
+
+
+def test_regression_tariff_details_and_kb_qa_never_uses_fast_path(tmp_path):
+    import re
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+    from voice_core.normalizer import normalize_for_tts
+
+    class FakeKBExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+            self.seen_contexts: list[dict] = []
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            ext = heuristic_extract(user_text, state)
+            # Even if extractor mistakenly fills ext.reply with a shallow guess, engine MUST NOT take extractor_fast_path for KB/tariff questions
+            ext.reply = "У него 400 мегабит. В тариф входит только интернет."
+            return ext
+
+        async def generate_reply(self, *, user_text, state, recent_turns, grounded_context, draft_reply, avoid_opener="", last_assistant_reply=""):
+            self.seen_contexts.append(grounded_context)
+            low = user_text.casefold()
+            if "подробнее" in low:
+                return (
+                    "Хочу СкайНэт 400 даёт скорость 400 мегабит в секунду и спокойно тянет 10–15 устройств одновременно. "
+                    "Можно параллельно вести видеосозвоны, смотреть фильмы, быстро качать файлы и играть. "
+                    "В тариф уже включены внешний IP, бесплатное подключение за 0 рублей, ТВ Медиа и подписка Иви на 30 дней. Что ещё подсказать?"
+                )
+            if "какая скорость" in low:
+                return (
+                    "Скорость 400 мегабит в секунду, этого хватит 10–15 устройствам одновременно на созвоны, фильмы и быстрые загрузки. "
+                    "В личном кабинете скорость всегда можно поменять. Подойдёт такой вариант?"
+                )
+            if "сколько устройств" in low:
+                return (
+                    "Он спокойно тянет 10–15 устройств одновременно без просадок. "
+                    "Кроме интернета уже включены внешний IP, бесплатное подключение, ТВ Медиа на 30 дней и подписка Иви. Подходит?"
+                )
+            if "заморозить" in low:
+                return (
+                    "Да, паузу можно включить в личном кабинете, а при отрицательном балансе более 10 дней договор замораживается автоматически. "
+                    "Ещё есть отложенный платёж на 1 день бесплатно за 0 рублей или на 5 дней за 30 рублей. Помочь с оформлением?"
+                )
+            if "происходит подключение" in low:
+                return (
+                    "Мастер приезжает обычно через 1–2 дня, сам заводит 8-жильный кабель и бесплатно настраивает ваш роутер. "
+                    "При встрече нужен паспорт, наличные не требуются. Удобнее оформить заявку?"
+                )
+            return draft_reply
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "kb_qa.sqlite3")
+        ext = FakeKBExtractor()
+        engine = MarinaDialogEngine(storage=storage, extractor=ext)
+        try:
+            await engine.start_session("s-kb", caller_id="c-kb")
+            await engine.process_turn("s-kb", "Комендантский проспект, дом 17 корпус 1.", deliver_immediately=True)
+            await engine.process_turn(
+                "s-kb",
+                "Мы вдвоём с женой работаем из дома, созвоны, плюс племянники играют в PlayStation.",
+                deliver_immediately=True,
+            )
+            ctx = engine.get_context("s-kb")
+            assert ctx is not None
+
+            qa_turns = [
+                ("А-а, подскажите, пожалуйста, можете поподробнее рассказать вот про тариф этот? Что там, где?", "10–15", True),
+                ("Какая скорость у него?", "400 мегабит", False),
+                ("А сколько устройств одновременно он потянет и что в него ещё входит?", "иви", True),
+                ("А если уеду в отпуск, можно интернет заморозить?", "10 дней", True),
+                ("А как происходит подключение, мастер кабель сам проведёт?", "8-жильный", True),
+            ]
+            for ut, expected_substr, require_kb in qa_turns:
+                r = await engine.process_turn("s-kb", ut, deliver_immediately=True)
+                assert ctx.last_reply_source == "reply_generator", (ut, ctx.last_reply_source)
+                assert ctx.last_reply_fallback_reason == "", (ut, ctx.last_reply_fallback_reason)
+                assert expected_substr in r.reply_text.casefold(), r.reply_text
+                gctx = ext.seen_contexts[-1]
+                assert gctx["response_mode"] == "consultative_qa"
+                assert "selected_tariff_dossier" in gctx
+                assert gctx["selected_tariff_dossier"]["included_extras"]
+                assert gctx["selected_tariff_dossier"]["devices_capacity"]
+                if require_kb:
+                    assert gctx.get("kb_facts"), f"Missing kb_facts for {ut!r}"
+                else:
+                    assert "400" in str(gctx["selected_tariff_dossier"]["speed_mbps"])
+                    assert gctx.get("speed_guide")
+                spoken = normalize_for_tts(r.reply_text, add_stress=False, tune_pauses=True)
+                assert not re.search(r"\d", spoken), f"Unexpanded digit in {spoken!r}"
+
+            audit = engine.auditor.audit(ctx, engine.catalog, ticket=None)
+            assert audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
