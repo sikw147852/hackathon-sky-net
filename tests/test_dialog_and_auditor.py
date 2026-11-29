@@ -1142,3 +1142,38 @@ def test_regression_b2b_followup_does_not_create_duplicate_ticket(tmp_path):
             storage.close()
 
     asyncio.run(_run())
+
+
+def test_regression_stt_dom_n_glitch_inherits_street(tmp_path):
+    from contracts.schemas import AddressInfo, ConsultState
+    from dialog.llm_client import heuristic_extract
+    from geo.spb_resolver import resolve_spb_address
+
+    parsed_only = resolve_spb_address("ДомN 11.")
+    assert parsed_only.street == ""
+    assert parsed_only.house == "11"
+
+    st = ConsultState(
+        session_id="s-domn",
+        address=AddressInfo(city="Санкт-Петербург", street="Комендантский проспект", house="111"),
+    )
+    ext = heuristic_extract("ДомN 11.", st)
+    resolved = resolve_spb_address(ext.raw_address)
+    assert resolved.street == "Комендантский проспект"
+    assert resolved.house == "11"
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "domn.sqlite3")
+        engine = MarinaDialogEngine(storage=storage)
+        try:
+            await engine.start_session("s-domn-live", caller_id="c-domn")
+            await engine.process_turn("s-domn-live", "Комендантский проспект, дом 111.", deliver_immediately=True)
+            r2 = await engine.process_turn("s-domn-live", "ДомN 17 корпус 1.", deliver_immediately=True)
+            assert r2.state.address.street == "Комендантский проспект"
+            assert r2.state.address.house == "17"
+            assert r2.state.address.corpus == "1"
+            assert r2.state.address.status == BuildingStatus.READY
+        finally:
+            storage.close()
+
+    asyncio.run(_run())

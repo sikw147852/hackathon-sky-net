@@ -387,6 +387,8 @@ def extract_address_parts(raw: str) -> dict[str, str]:
     """Extract city, street text, house, corpus, building, literal, floor, flat from Russian speech."""
     cleaned = " ".join(str(raw or "").replace("дробь", "/").split())
     cleaned = cleaned.replace("ё", "е").replace("Ё", "Е")
+    cleaned = re.sub(r"\bдом[n№]\s*", "дом ", cleaned, flags=re.I)
+    cleaned = re.sub(r"\b(?:дом|д\.?)\s*№\s*", "дом ", cleaned, flags=re.I)
 
     for _ in range(10):
         nxt = _CONVERSATIONAL_LEAD_RE.sub("", cleaned).strip(" ,.-!?")

@@ -388,7 +388,7 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         turn.raw_address = f"{state.address.street} {addr_probe_raw.strip()}"
     elif (
         state.address.street
-        and re.search(r"\b(?:дом|д\.?)\s*\d{1,4}[а-яa-z]?\b", addr_probe_low)
+        and re.search(r"\b(?:дом[n№]?|д\.?)\s*(?:№\s*)?\d{1,4}[а-яa-z]?\b", addr_probe_low)
         and not re.search(r"\b(?:этаж|кв|кварт|рубл|₽|мегабит|мбит|человек|комнат|месяц|тариф)\b", addr_probe_low)
     ):
         turn.raw_address = f"{state.address.street}, {addr_probe_raw.strip()}"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -10,10 +11,12 @@ from typing import Any
 from contracts.schemas import AddressInfo, BuildingStatus, CoverageRecord
 from geo.spb_resolver import normalize_street_ordinals, register_extra_streets, resolve_spb_address
 
-_DEFAULT_COVERAGE_PATH = Path(__file__).resolve().parent.parent / "data" / "mock_coverage.json"
-_DEFAULT_PUBLIC_ADDRESSES_PATH = (
-    Path(__file__).resolve().parent.parent / "data" / "runtime" / "skynet_addresses.json"
-)
+_log = logging.getLogger(__name__)
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_RELATIVE_DEFAULT_PUBLIC_ADDRESSES_PATH = Path("data/runtime/skynet_addresses.json")
+_DEFAULT_COVERAGE_PATH = _REPO_ROOT / "data" / "mock_coverage.json"
+_DEFAULT_PUBLIC_ADDRESSES_PATH = _REPO_ROOT / _RELATIVE_DEFAULT_PUBLIC_ADDRESSES_PATH
 
 _STREET_TYPE_ALIASES: dict[str, str] = {
     "ул": "улица",
@@ -238,6 +241,65 @@ def _core_key(city: str, street: str, house: str, corpus: str) -> tuple[str, str
     )
 
 
+def _is_default_public_addresses_path(candidate: Path) -> bool:
+    """Return True only when caller left the default public registry path (never override custom test/env paths)."""
+    if candidate == _DEFAULT_PUBLIC_ADDRESSES_PATH:
+        return True
+    if not candidate.is_absolute() and candidate == _RELATIVE_DEFAULT_PUBLIC_ADDRESSES_PATH:
+        return True
+    try:
+        return candidate.resolve() == _DEFAULT_PUBLIC_ADDRESSES_PATH.resolve()
+    except OSError:
+        return False
+
+
+def _find_worktree_main_repo_root(repo_root: Path) -> Path | None:
+    """Resolve the main repository root if `repo_root` is a linked git worktree."""
+    dot_git = repo_root / ".git"
+    if not dot_git.is_file():
+        return None
+    try:
+        first_line = dot_git.read_text(encoding="utf-8", errors="ignore").splitlines()[0].strip()
+    except OSError:
+        return None
+    if not first_line.startswith("gitdir:"):
+        return None
+    gitdir_raw = first_line[len("gitdir:") :].strip()
+    if not gitdir_raw:
+        return None
+    gitdir = Path(gitdir_raw)
+    gitdir = (repo_root / gitdir).resolve() if not gitdir.is_absolute() else gitdir.resolve()
+
+    commondir_file = gitdir / "commondir"
+    if commondir_file.is_file():
+        try:
+            common_raw = commondir_file.read_text(encoding="utf-8", errors="ignore").strip()
+            if common_raw:
+                common_dir = Path(common_raw)
+                common_dir = (gitdir / common_dir).resolve() if not common_dir.is_absolute() else common_dir.resolve()
+                if common_dir.name == ".git":
+                    return common_dir.parent
+        except OSError:
+            pass
+
+    if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+        return gitdir.parent.parent.parent
+    return None
+
+
+def _resolve_default_public_addresses_fallback(repo_root: Path | None = None) -> Path | None:
+    """Locate `data/runtime/skynet_addresses.json` in repo root or linked worktree's main repository."""
+    root = repo_root or _REPO_ROOT
+    candidates = [root / _RELATIVE_DEFAULT_PUBLIC_ADDRESSES_PATH]
+    main_root = _find_worktree_main_repo_root(root)
+    if main_root is not None:
+        candidates.append(main_root / _RELATIVE_DEFAULT_PUBLIC_ADDRESSES_PATH)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
 class CoverageService:
     """Two-layer hybrid coverage service: SkyNet public addresses.json + curated mock overrides."""
 
@@ -290,8 +352,21 @@ class CoverageService:
         self.public_loaded: bool = False
         self.public_record_count: int = 0
 
-        if enable_public_addresses and resolved_pub is not None and resolved_pub.is_file():
-            self._load_public_registry(resolved_pub)
+        if enable_public_addresses and resolved_pub is not None:
+            if not resolved_pub.is_file() and _is_default_public_addresses_path(resolved_pub):
+                fallback_pub = _resolve_default_public_addresses_fallback()
+                if fallback_pub is not None:
+                    resolved_pub = fallback_pub
+                    self.public_addresses_path = resolved_pub
+            if resolved_pub.is_file():
+                self._load_public_registry(resolved_pub)
+            else:
+                _log.warning(
+                    "Public SkyNet addresses file not found at %s; falling back to %s only (%d override records).",
+                    resolved_pub,
+                    self.path.name,
+                    len(self._override_exact),
+                )
 
     def _load_public_registry(self, pub_path: Path) -> None:
         raw = json.loads(pub_path.read_text(encoding="utf-8"))

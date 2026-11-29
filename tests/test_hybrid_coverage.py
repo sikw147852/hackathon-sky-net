@@ -279,3 +279,49 @@ def test_real_public_registry_murinsky_and_murinskaya():
     _, rec_6 = cov.check_address("Шестая линия В.О., дом 11")
     assert rec_6.home_id == "skynet-8718"
     assert rec_6.status == BuildingStatus.PLANNED
+
+
+def test_worktree_fallback_loads_main_repo_public_addresses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import skynet_domain.coverage as coverage_mod
+
+    main_repo = tmp_path / "main_repo"
+    pub_dir = main_repo / "data" / "runtime"
+    pub_dir.mkdir(parents=True)
+    fixture = _build_skynet_fixture(
+        [
+            (
+                "Комендантский проспект",
+                [
+                    {"id": 4550, "t": "11", "s": 3, "ir": True, "mf": 9, "ipa": False, "iro": True},
+                ],
+            ),
+        ]
+    )
+    (pub_dir / "skynet_addresses.json").write_text(json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
+
+    git_wt_meta = main_repo / ".git" / "worktrees" / "ui-wt"
+    git_wt_meta.mkdir(parents=True)
+    (git_wt_meta / "commondir").write_text("../..\n", encoding="utf-8")
+
+    wt_dir = tmp_path / "ui-wt"
+    wt_dir.mkdir()
+    (wt_dir / ".git").write_text(f"gitdir: {git_wt_meta}\n", encoding="utf-8")
+
+    monkeypatch.setattr(coverage_mod, "_REPO_ROOT", wt_dir)
+    monkeypatch.setattr(coverage_mod, "_DEFAULT_PUBLIC_ADDRESSES_PATH", wt_dir / "data" / "runtime" / "skynet_addresses.json")
+    monkeypatch.delenv("SKYNET_ADDRESSES_PATH", raising=False)
+    monkeypatch.chdir(wt_dir)
+
+    # Launching with the default relative path (as app/server.py does) must auto-find main_repo/data/runtime/skynet_addresses.json
+    cov = CoverageService(public_addresses_path=Path("data/runtime/skynet_addresses.json"))
+    assert cov.public_loaded is True
+    assert cov.public_record_count == 1
+    addr, rec = cov.check_address("Комендантский проспект, дом 11")
+    assert addr.verified is True
+    assert rec.status == BuildingStatus.READY
+    assert rec.home_id == "skynet-4550"
+
+    # Explicit custom missing path must NOT fall back to main_repo
+    cov_custom_missing = CoverageService(public_addresses_path=tmp_path / "missing.json")
+    assert cov_custom_missing.public_loaded is False
+    assert cov_custom_missing.public_record_count == 0
