@@ -38,6 +38,7 @@ from dialog.flows import (
     build_abonement_explanation,
     build_equipment_explanation,
     build_objection_reply,
+    build_payment_explanation,
     build_payment_summary,
     build_price_objection_reply,
     build_resume_greeting,
@@ -54,6 +55,7 @@ from dialog.flows import (
     missing_order_fields_ru,
     required_action,
     select_next_node,
+    tariff_plain_guide,
 )
 from dialog.llm_client import (
     OpenAICompatibleExtractor,
@@ -94,6 +96,23 @@ _ABONEMENT_DEF_Q_RE = re.compile(
     r"(?:расскаж\w*|объясни\w*)[^.?!]{0,30}абонемент\w*)\b",
     re.I,
 )
+_USER_EXPLAIN_OR_QA_RE = re.compile(
+    r"\b(?:объясни\w*|расскаж\w*|поясни\w*|не\s+(?:очень\s+)?понима\w*|не\s+поня\w*|"
+    r"простым\s+языком|другим\s+языком|человеческим\s+языком|попроще|"
+    r"в\s+ч[её]м\s+разниц\w*|чем\s+отлича\w*|(?:не\s*много\s*(?:ли|будет|вато)?|многовато)|не\s+перебор|"
+    r"зачем\s+(?:мне|нам)\s+стольк\w*|что\s+(?:это\s+)?(?:значит|такое)|"
+    r"не\s+знаю[^.?!]{0,25}(?:какой\s+тариф|что\s+выбрать)|какой\s+тариф\s+(?:лучше|подойд[её]т|нужен)|чтобы\s+вс[её]\s+быстро|"
+    r"как\s+(?:именно\s+)?(?:работает|устроена|происходит)|конкретно\s+по\s+оплате)\b",
+    re.I,
+)
+_SOFT_DECLINE_NO_PRICE_RE = re.compile(
+    r"\b(?:думаю,?\s*нет|наверное,?\s*нет|пока\s+нет|не\s+уверен\w*|пока\s+не\s+знаю)\b",
+    re.I,
+)
+_PRICE_REJECTION_CUE_RE = re.compile(
+    r"\b(?:дорого\w*|подешевле|дешевле|тратить\s+много|много\s+денег|переплач\w*|побюджетн\w*|другой\s+тариф|бюджет)\b",
+    re.I,
+)
 from dialog.state import DialogRuntimeContext, PendingOffer
 from geo.spb_resolver import format_address_label, resolve_spb_address
 from skynet_domain.catalog import SkyNetCatalog
@@ -104,6 +123,15 @@ from skynet_domain.storage import SkyNetStorage
 
 def _norm_cmp(text: str) -> str:
     return " ".join(str(text or "").casefold().replace("ё", "е").split())
+
+
+def _token_jaccard(a: str, b: str) -> float:
+    stop = {"ага", "да", "хорошо", "смотрите", "так", "поняла", "конечно", "слушайте"}
+    toks_a = {w for w in re.findall(r"[а-яa-z0-9]+", _norm_cmp(a)) if len(w) >= 2 and w not in stop}
+    toks_b = {w for w in re.findall(r"[а-яa-z0-9]+", _norm_cmp(b)) if len(w) >= 2 and w not in stop}
+    if not toks_a or not toks_b:
+        return 0.0
+    return len(toks_a & toks_b) / len(toks_a | toks_b)
 
 
 def _tariff_name_aliases(tariff: ScoredTariff) -> list[str]:
@@ -231,6 +259,8 @@ class MarinaDialogEngine:
             if norm_reply:
                 if any(k in norm_reply for k in ("роутер", "wi-fi", "вай-фай", "mesh", "меш")):
                     ctx.asked_router_question = True
+                if any(k in norm_reply for k in ("старый роутер", "урежет скорость")):
+                    ctx.handled_objections.add("old_router")
                 if any(k in norm_reply for k in ("после акции", "абонемент", "без акции", "после промо")):
                     ctx.state.post_promo_explained = True
                 if "кабел" in norm_reply:
@@ -599,15 +629,28 @@ class MarinaDialogEngine:
         ):
             return fallback_clean
 
-        prev = ctx.last_completed_assistant_text()
-        if not prev or _norm_cmp(fallback_clean) != _norm_cmp(prev):
+        recent_prevs = [
+            e.text
+            for e in ctx.transcript[-6:]
+            if e.role == "assistant" and not e.interrupted and e.text
+        ]
+        prev_norms = {_norm_cmp(p) for p in recent_prevs}
+        is_repeated = _norm_cmp(fallback_clean) in prev_norms or any(
+            _token_jaccard(fallback_clean, p) >= 0.88 for p in recent_prevs
+        )
+        if not is_repeated:
             return fallback_clean
 
         active = self._active_tariff_for_state(state)
         cheaper = find_cheaper_alternative(state.recommendations, active)
+        faster = find_faster_alternative(state.recommendations, active)
         alt = ""
-        if "abonement_explain" in objection_topics:
+        if "payment_explain" in objection_topics:
+            alt = f"{build_payment_explanation(state, active)} Если нужно, расскажу подробнее про абонемент. Понятно объяснила?"
+        elif "abonement_explain" in objection_topics:
             alt = f"{build_abonement_explanation(active, followup=True)} Понятно объяснила?"
+        elif "tariff_why_fit" in objection_topics:
+            alt = build_tariff_fit_reply(state, active, cheaper, faster, include_price_comparison=True)
         elif "large_flat_mesh" in objection_topics:
             pay = build_payment_summary(state, self.catalog)
             if pay and pay.get("equipment_items"):
@@ -621,11 +664,11 @@ class MarinaDialogEngine:
         elif cheaper is not None and active is not None:
             alt = f"{build_price_objection_reply(state, active, cheaper, include_abonement_explain=False)} Какой вариант удобнее?"
         elif state.recommendations and state.recommendations.top_tariffs:
-            alt = "Если хотите, расскажу про вариант подешевле или подробнее про скорость. Что подсказать?"
+            alt = "Если хотите, расскажу про вариант подешевле или подробнее про скорость. Что объяснить?"
 
         if alt:
             alt_clean = sanitize_spoken_reply(alt, avoid_opener=avoid_opener)
-            if alt_clean and _norm_cmp(alt_clean) != _norm_cmp(prev):
+            if alt_clean and _norm_cmp(alt_clean) not in prev_norms:
                 return alt_clean
 
         last_resort = sanitize_spoken_reply(
@@ -944,12 +987,29 @@ class MarinaDialogEngine:
                 avoid_opener=ctx.last_assistant_opener(),
                 missing_order_fields=missing_order_fields_ru(state),
             )
+        low_clean = clean_text.casefold().replace("ё", "е")
+        explicit_tariff_pick = bool(
+            re.search(
+                r"\b(?:давайте|бер[её]м|возьм[её]м|выбира\w*|оставим|оставь\w*|переключ\w*|поставь\w*|оформ\w*|подключ\w*|хотим)\s+"
+                r"(?:тогда\s+)?(?:тариф\s+|вариант\s+)?(?:хочу(?:\s+скайн[еэ]т)?\s*(?:1000|400|100)|т[\s-]*\d+|1000|400|100|сотк\w*|четырест\w*|тысяч\w*|гигабит\w*)",
+                low_clean,
+            )
+        )
+        is_soft_decline = bool(
+            _SOFT_DECLINE_NO_PRICE_RE.search(low_clean)
+            and not _PRICE_REJECTION_CUE_RE.search(low_clean)
+            and not explicit_submit
+        )
+        user_asks_qa = bool("?" in clean_text or _USER_EXPLAIN_OR_QA_RE.search(low_clean))
         if (
             ctx.presented_tariffs
             and state.recommendations is not None
-            and any(t in ("tariff_why_fit", "can_switch_tariff") for t in objection_topics)
-            and "?" in clean_text
-            and not re.search(r"\b(?:хочу|давайте|бер[её]м|возьм[её]м|оформ\w*|подключ\w*)\b", clean_text.casefold())
+            and (
+                any(t in ("tariff_why_fit", "can_switch_tariff", "payment_explain") for t in objection_topics)
+                or _USER_EXPLAIN_OR_QA_RE.search(low_clean)
+                or "?" in clean_text
+            )
+            and not explicit_tariff_pick
         ):
             extracted.requested_tariff_id = None
         filler_cat: str | None = None
@@ -1211,11 +1271,29 @@ class MarinaDialogEngine:
 
         # Run deterministic recommender when house is READY & needs/objections are present
         rec_updated_now = False
+        prev_active_tid = state.order_fields.selected_tariff_id
+        rejected_step_down_anchor = ""
         if state.coverage and state.coverage.status == BuildingStatus.READY:
             if extracted.asks_post_promo or extracted.budget_post_promo_max_rub is not None or extracted.reject_offer:
                 filler_cat = filler_cat or "recalc_post_promo"
             elif state.recommendations is None:
                 filler_cat = filler_cat or "recommend_tariffs"
+
+            if (
+                extracted.reject_offer
+                and not is_soft_decline
+                and extracted.budget_post_promo_max_rub is None
+                and extracted.requested_tariff_id is None
+                and prev_active_tid
+                and (
+                    state.needs.requested_tariff_id is not None
+                    or ctx.explicit_tariff_choice_id is not None
+                    or bool(re.search(r"\b(?:давайте\s+дешевле|подешевле|другой\s+тариф)\b", low_clean))
+                )
+            ):
+                rejected_step_down_anchor = prev_active_tid
+                state.needs.requested_tariff_id = None
+                ctx.explicit_tariff_choice_id = None
 
             has_any_needs = any([
                 state.needs.people_count is not None,
@@ -1238,7 +1316,13 @@ class MarinaDialogEngine:
                     else state.coverage
                 )
                 state.recommendations = recommend(state.needs, eff_coverage, self.catalog)
-                self._sync_order_selection(ctx, state, extracted)
+                self._sync_order_selection(
+                    ctx,
+                    state,
+                    extracted,
+                    step_down_from_tid=rejected_step_down_anchor,
+                    is_soft_decline=is_soft_decline,
+                )
                 if not ctx.initial_recommended_tariff_id and state.order_fields.selected_tariff_id:
                     ctx.initial_recommended_tariff_id = state.order_fields.selected_tariff_id
                 elif (
@@ -1270,7 +1354,7 @@ class MarinaDialogEngine:
         should_end = False
 
         hesitating = "hesitation_defer" in objection_topics
-        if hesitating:
+        if hesitating or is_soft_decline:
             state.conditions_confirmed = False
             state.order_fields.work_date = ""
             state.order_fields.work_time = ""
@@ -1296,7 +1380,9 @@ class MarinaDialogEngine:
         client_consents = (
             (explicit_submit or extracted.confirm_order)
             and not is_question
+            and not user_asks_qa
             and not hesitating
+            and not is_soft_decline
             and not extracted.reject_offer
             and not extracted.asks_post_promo
         )
@@ -1305,12 +1391,13 @@ class MarinaDialogEngine:
             and (provided_order_fields or has_post_ticket_update)
             and not is_question
             and not hesitating
+            and not is_soft_decline
             and not extracted.reject_offer
             and not extracted.asks_post_promo
         )
 
         finalize_now = False
-        if hesitating or address_reset_this_turn or ctx.declined_non_ready_check:
+        if hesitating or is_soft_decline or address_reset_this_turn or ctx.declined_non_ready_check:
             finalize_now = False
         elif offer_confirmable and (client_consents or contacts_followup):
             state.conditions_confirmed = True
@@ -1376,9 +1463,30 @@ class MarinaDialogEngine:
             and not state.conditions_confirmed
             and (
                 bool(objection_topics)
-                or is_question
+                or user_asks_qa
                 or extracted.reject_offer
                 or extracted.asks_post_promo
+                or is_soft_decline
+                or (
+                    state.node == DialogNode.REFINE_AND_OBJECTIONS
+                    and state.post_promo_explained
+                    and action_name != "present_tariff"
+                    and not client_consents
+                    and not explicit_tariff_pick
+                )
+            )
+        )
+        active_tid_now = state.order_fields.selected_tariff_id
+        delivered_now = ctx.get_delivered_offer()
+        switched_to_unpitched_tariff = bool(
+            active_tid_now
+            and (
+                delivered_now is None
+                or delivered_now.kind != "tariff"
+                or (
+                    active_tid_now != delivered_now.tariff_id
+                    and active_tid_now not in delivered_now.offered_tariff_ids
+                )
             )
         )
         require_post_promo = bool(
@@ -1388,22 +1496,12 @@ class MarinaDialogEngine:
             and state.recommendations
             and state.recommendations.top_tariffs
             and (
-                action_name == "present_tariff"
-                or (
-                    state.node in (DialogNode.RECOMMEND_COMPARE, DialogNode.REFINE_AND_OBJECTIONS)
-                    and (
-                        not state.post_promo_explained
-                        or not had_recommendations_before
-                        or tariffs_changed
-                        or extracted.asks_post_promo
-                        or extracted.budget_post_promo_max_rub is not None
-                        or extracted.reject_offer
-                        or (
-                            extracted.requested_tariff_id is not None
-                            and not any(t in ("tariff_why_fit", "can_switch_tariff") for t in objection_topics)
-                        )
-                    )
-                )
+                not state.post_promo_explained
+                or not had_recommendations_before
+                or switched_to_unpitched_tariff
+                or extracted.asks_post_promo
+                or extracted.budget_post_promo_max_rub is not None
+                or (action_name == "present_tariff" and not is_consultative_branch)
             )
         )
         facts_changed_this_turn = bool(cov_checked_now or rec_changed or (ticket is not None))
@@ -1437,6 +1535,7 @@ class MarinaDialogEngine:
             and (not extracted.requested_tariff_id)
             and (extracted.budget_post_promo_max_rub is None)
             and (not hesitating)
+            and (not is_soft_decline)
             and not any(t in CONSULTATIVE_TOPICS for t in objection_topics)
             and is_side_turn
         )
@@ -1451,6 +1550,9 @@ class MarinaDialogEngine:
             address_reset=address_reset_this_turn,
             asked_recorded_address=asked_recorded_address,
             ticket=ticket,
+            prev_active_tid=prev_active_tid,
+            is_soft_decline=is_soft_decline,
+            switched_to_unpitched_tariff=switched_to_unpitched_tariff,
         )
         reply = await self._finalize_spoken_reply(
             ctx=ctx,
@@ -1650,6 +1752,9 @@ class MarinaDialogEngine:
         ctx: DialogRuntimeContext,
         state: ConsultState,
         ext: ExtractedTurn,
+        *,
+        step_down_from_tid: str = "",
+        is_soft_decline: bool = False,
     ) -> ScoredTariff | None:
         bundle = state.recommendations
         if bundle is None or not bundle.top_tariffs:
@@ -1658,6 +1763,20 @@ class MarinaDialogEngine:
         # If caller switched to budget cap or rejected offer, clear prior explicit tariff unless set in this turn
         if ext.budget_post_promo_max_rub is not None and ext.requested_tariff_id is None:
             ctx.explicit_tariff_choice_id = None
+
+        if step_down_from_tid and not is_soft_decline and ext.requested_tariff_id is None:
+            anchor = next(
+                (
+                    t
+                    for t in bundle.all_scored_tariffs
+                    if t.tariff_id == step_down_from_tid and t.fit_verdict != FitVerdict.UNAVAILABLE
+                ),
+                None,
+            ) or bundle.top_tariffs[0]
+            step_down = find_cheaper_alternative(bundle, anchor)
+            if step_down is not None:
+                ctx.explicit_tariff_choice_id = step_down.tariff_id
+                return step_down
 
         if ctx.explicit_tariff_choice_id:
             explicit = next(
@@ -1681,6 +1800,7 @@ class MarinaDialogEngine:
 
         if (
             ext.reject_offer
+            and not is_soft_decline
             and len(bundle.top_tariffs) > 1
             and ext.budget_post_promo_max_rub is None
             and ctx.explicit_tariff_choice_id is None
@@ -1697,12 +1817,21 @@ class MarinaDialogEngine:
         ctx: DialogRuntimeContext,
         state: ConsultState,
         ext: ExtractedTurn,
+        *,
+        step_down_from_tid: str = "",
+        is_soft_decline: bool = False,
     ) -> None:
         bundle = state.recommendations
         if bundle is None:
             return
 
-        chosen = self._pick_active_tariff(ctx, state, ext)
+        chosen = self._pick_active_tariff(
+            ctx,
+            state,
+            ext,
+            step_down_from_tid=step_down_from_tid,
+            is_soft_decline=is_soft_decline,
+        )
         if chosen is None:
             return
 
@@ -2231,6 +2360,9 @@ class MarinaDialogEngine:
         address_reset: bool = False,
         asked_recorded_address: bool = False,
         ticket: TicketRecord | None = None,
+        prev_active_tid: str = "",
+        is_soft_decline: bool = False,
+        switched_to_unpitched_tariff: bool = False,
     ) -> tuple[str, bool]:
         """Build concise offline deterministic draft reply (1 step per turn) without mutating delivery flags."""
         if ticket is not None:
@@ -2282,7 +2414,11 @@ class MarinaDialogEngine:
         non_post_topics = [t for t in objection_topics if t != "post_promo"]
 
         def _short_tail(top_tariff: ScoredTariff | None, *, compact: bool = False) -> str:
-            if bundle.router_warning:
+            if (
+                bundle.router_warning
+                and "old_router" not in ctx.handled_objections
+                and (top_tariff is None or top_tariff.speed_mbps >= 400)
+            ):
                 return "Старый роутер урежет скорость до сотни, нужен гигабитный. Подойдёт?"
             rec_wifi_large = next(
                 (
@@ -2330,8 +2466,32 @@ class MarinaDialogEngine:
                 return STATIC_QUESTIONS["ask_cable_left"]
             return "Оформляем заявку?"
 
-        # Consultative branches after initial tariff pitch (abonement explain, price objection, why-fit, speed switch, Wi-Fi modules)
+        # Consultative branches after initial tariff pitch (abonement explain, payment explain, price objection, why-fit, speed switch, Wi-Fi modules)
+        accepted_offered_cheaper = bool(
+            ctx.offered_cheaper_tariff_id
+            and active_tariff is not None
+            and active_tariff.tariff_id == ctx.offered_cheaper_tariff_id
+            and ctx.explicit_tariff_choice_id == ctx.offered_cheaper_tariff_id
+        )
+        if accepted_offered_cheaper and active_tariff is not None and not is_soft_decline and not ext.asks_post_promo:
+            pitch = format_spoken_tariff_summary(
+                active_tariff,
+                include_post_promo=True,
+                stay_months=state.needs.stay_months,
+                needs=state.needs,
+            )
+            return f"Хорошо, переключаю на {pitch} {_short_tail(active_tariff)}".strip(), True
+
         if ctx.presented_tariffs and bundle.top_tariffs:
+            if is_soft_decline:
+                if cheaper is not None and active_tariff is not None and cheaper.tariff_id != active_tariff.tariff_id:
+                    return (
+                        f"Хорошо, не тороплю. Можем посмотреть {cheaper.name} "
+                        "или просто оставить расчёт на полчаса. Как удобнее?",
+                        True,
+                    )
+                return "Хорошо, не тороплю. Смущает цена, скорость или просто нужно время подумать?", True
+
             if "large_flat_mesh" in objection_topics:
                 followup_mesh = "large_flat_mesh" in ctx.handled_objections
                 ctx.handled_objections.add("large_flat_mesh")
@@ -2353,6 +2513,18 @@ class MarinaDialogEngine:
                 ctx.handled_objections.update({"abonement_explain", "price_too_high"})
                 return f"{draft} Какой вариант ближе?".strip(), True
 
+            if "tariff_why_fit" in objection_topics and "price_too_high" in objection_topics:
+                draft = build_tariff_fit_reply(
+                    state, active_tariff, cheaper, faster, include_price_comparison=True
+                )
+                ctx.handled_objections.update({"tariff_why_fit", "price_too_high"})
+                return (draft if "?" in draft else f"{draft} Какой вариант ближе?"), True
+
+            if "payment_explain" in objection_topics:
+                draft = build_payment_explanation(state, active_tariff)
+                ctx.handled_objections.add("payment_explain")
+                return f"{draft} Понятно объяснила?".strip(), True
+
             if "abonement_explain" in objection_topics:
                 followup = "abonement_explain" in ctx.handled_objections
                 draft = build_abonement_explanation(active_tariff, followup=followup)
@@ -2368,6 +2540,9 @@ class MarinaDialogEngine:
             if "tariff_why_fit" in objection_topics:
                 draft = build_tariff_fit_reply(state, active_tariff, cheaper, faster)
                 ctx.handled_objections.add("tariff_why_fit")
+                if "old_router" in objection_topics and "old_router" not in ctx.handled_objections:
+                    ctx.handled_objections.add("old_router")
+                    draft = f"{draft} Старый роутер урежет скорость до сотни, наш гигабитный стоит 3500 рублей, а ваш мастер настроит бесплатно."
                 return (draft if "?" in draft else f"{draft} Подойдёт такой вариант?"), True
 
             if "can_switch_tariff" in objection_topics:
@@ -2414,22 +2589,31 @@ class MarinaDialogEngine:
 
         # Rejection / budget shift without explicit post-promo question
         if ext.reject_offer and bundle.top_tariffs and "price_too_high" not in non_post_topics:
-            alt = cheaper or (bundle.top_tariffs[-1] if len(bundle.top_tariffs) > 1 else bundle.top_tariffs[0])
-            pitch = format_spoken_tariff_summary(
-                alt,
-                include_post_promo=True,
-                detailed_abonements=False,
-                needs=state.needs,
+            cur_id = prev_active_tid or (active_tariff.tariff_id if active_tariff else "")
+            alt = (
+                cheaper
+                if (cheaper is not None and cheaper.tariff_id != cur_id)
+                else next(
+                    (
+                        t
+                        for t in (bundle.all_scored_tariffs or bundle.top_tariffs)
+                        if t.fit_verdict != FitVerdict.UNAVAILABLE and t.tariff_id != cur_id
+                    ),
+                    None,
+                )
             )
-            return f"Есть вариант проще: {pitch} {_short_tail(alt)}".strip(), True
+            if alt is not None and alt.tariff_id != cur_id:
+                pitch = format_spoken_tariff_summary(
+                    alt,
+                    include_post_promo=True,
+                    detailed_abonements=False,
+                    needs=state.needs,
+                )
+                return f"Есть вариант проще: {pitch} {_short_tail(alt)}".strip(), True
+            draft = build_price_objection_reply(state, active_tariff, None, include_abonement_explain=False)
+            return f"{draft} {_followup_tail()}".strip(), True
 
         # Requested tariff check + concise 1-tariff recommendation
-        accepted_offered_cheaper = bool(
-            ctx.offered_cheaper_tariff_id
-            and active_tariff is not None
-            and active_tariff.tariff_id == ctx.offered_cheaper_tariff_id
-            and ctx.explicit_tariff_choice_id == ctx.offered_cheaper_tariff_id
-        )
         if bundle.requested_tariff_check is not None and not accepted_offered_cheaper and (
             ext.requested_tariff_id or not ctx.presented_tariffs
         ):
@@ -2475,6 +2659,27 @@ class MarinaDialogEngine:
             or not non_post_topics
         ) and bundle.top_tariffs:
             top = active_tariff or bundle.top_tariffs[0]
+            if (
+                ctx.presented_tariffs
+                and state.post_promo_explained
+                and not switched_to_unpitched_tariff
+                and ext.budget_post_promo_max_rub is None
+                and not accepted_offered_cheaper
+                and not non_post_topics
+                and not ext.asks_post_promo
+                and not ext.reject_offer
+            ):
+                if state.needs.has_own_router is True:
+                    if bundle.router_warning and top.speed_mbps >= 400 and "old_router" not in ctx.handled_objections:
+                        return (
+                            "Свой роутер мастер настроит бесплатно, но для высокой скорости понадобится гигабитный, "
+                            "старый урежет до ста мегабит. Оформляем заявку?",
+                            True,
+                        )
+                    return f"Свой роутер мастер настроит бесплатно. Переходим к оформлению {top.name}?", True
+                if state.needs.has_own_router is False:
+                    return f"Добавлю наш гигабитный роутер за 3500 рублей к {top.name}. Оформляем заявку?", True
+                return f"Для этих задач оптимально остаётся {top.name}. {_short_tail(top)}".strip(), True
             pitch = format_spoken_tariff_summary(
                 top,
                 include_post_promo=True,
@@ -2509,6 +2714,7 @@ class MarinaDialogEngine:
         action_val = required_action_name or required_action(state, ctx)
         res: dict[str, Any] = {
             "required_action": action_val,
+            "response_mode": "consultative_qa" if is_consultative_branch else "step_flow",
             "address_label": state.address.normalized_label,
             "building_status": state.address.status.value,
             "address_updated": address_updated,
@@ -2518,10 +2724,19 @@ class MarinaDialogEngine:
             "objection_topics": objection_topics,
             "conditions_confirmed": state.conditions_confirmed,
             "post_promo_already_explained": state.post_promo_explained,
-            "router_already_asked": bool(ctx.asked_router_question) if ctx else False,
+            "router_already_asked": bool((ctx.asked_router_question if ctx else False) or state.needs.has_own_router is not None),
             "already_explained_topics": sorted(ctx.handled_objections) if ctx else [],
             "is_consultative_branch": is_consultative_branch,
-            "missing_order_fields": missing_order_fields_ru(state),
+            "recent_assistant_replies": (
+                [e.text for e in ctx.transcript if e.role == "assistant" and not e.interrupted and e.text][-3:]
+                if ctx
+                else []
+            ),
+            "missing_order_fields": (
+                missing_order_fields_ru(state)
+                if (state.conditions_confirmed or action_val == "ask_contacts")
+                else []
+            ),
             "needs": state.needs.model_dump(exclude_none=True),
             "order_fields_filled": state.order_fields.model_dump(exclude_none=True),
         }
@@ -2583,6 +2798,30 @@ class MarinaDialogEngine:
                 }
             res["abonement_guide"] = ABONEMENT_GUIDE_RU
             res["speed_guide"] = SPEED_GUIDE_RU
+            promo_pref = state.coverage.promo_eligible if state.coverage else True
+            avail_summary: list[dict[str, Any]] = []
+            for t in sorted(
+                [x for x in (state.recommendations.all_scored_tariffs or state.recommendations.top_tariffs) if x.fit_verdict != FitVerdict.UNAVAILABLE],
+                key=lambda x: (0 if x.is_promo == promo_pref else 1, x.speed_mbps, 1 if x.includes_external_ip else 0),
+            ):
+                if any(ex["speed_mbps"] == t.speed_mbps and ex["includes_external_ip"] == t.includes_external_ip for ex in avail_summary):
+                    continue
+                avail_summary.append({
+                    "name": t.name,
+                    "speed_mbps": t.speed_mbps,
+                    "promo_monthly_rub": t.price.promo_monthly_rub,
+                    "promo_days": t.price.promo_days,
+                    "activation_deposit_rub": t.price.activation_deposit_rub,
+                    "post_promo_monthly_rub": t.price.post_promo_monthly_rub,
+                    "post_promo_90d_monthly_rub": t.price.post_promo_90d_monthly_rub,
+                    "post_promo_180d_monthly_rub": t.price.post_promo_180d_monthly_rub,
+                    "post_promo_365d_monthly_rub": t.price.post_promo_365d_monthly_rub,
+                    "includes_external_ip": t.includes_external_ip,
+                    "plain_guide": tariff_plain_guide(t.tariff_id, t.speed_mbps),
+                })
+                if len(avail_summary) >= 4:
+                    break
+            res["available_tariffs"] = avail_summary
             payment = build_payment_summary(state, self.catalog)
             if payment is not None:
                 res["payment_summary"] = payment
@@ -2716,10 +2955,10 @@ class MarinaDialogEngine:
 
         if ticket is not None:
             reply_kind = "closing"
-        elif act == "present_tariff":
-            reply_kind = "tariff_pitch"
         elif is_consultative_branch:
             reply_kind = "consult"
+        elif act == "present_tariff":
+            reply_kind = "tariff_pitch"
         elif state.node == DialogNode.EXIT or act == "close":
             reply_kind = "closing"
         elif (
@@ -2776,8 +3015,38 @@ class MarinaDialogEngine:
 
         if ctx is not None:
             prev_text = ctx.last_completed_assistant_text()
-            if prev_text and " ".join(low.split()) == " ".join(prev_text.casefold().replace("ё", "е").split()):
-                return False, "verbatim_repeat"
+            if prev_text:
+                if " ".join(low.split()) == " ".join(prev_text.casefold().replace("ё", "е").split()):
+                    return False, "verbatim_repeat"
+                if (
+                    is_consultative_branch
+                    and not address_reset
+                    and act != "present_tariff"
+                    and _token_jaccard(reply, prev_text) >= 0.85
+                ):
+                    return False, "near_verbatim_repeat"
+
+        if (
+            ticket is None
+            and not address_reset
+            and (state.needs.has_own_router is not None or (ctx is not None and ctx.asked_router_question))
+            and re.search(r"\bроутер\s+свой\b|\bсвой\s+(?:роутер\s+)?или\s+(?:нужен\s+)?наш\b", low)
+        ):
+            return False, "repeated_router_question"
+
+        if (
+            ticket is None
+            and not address_reset
+            and state.coverage is not None
+            and state.coverage.status == BuildingStatus.READY
+            and not state.conditions_confirmed
+            and act != "ask_contacts"
+            and re.search(
+                r"\b(?:имя\s+и\s+фамили|фамили[яю]|назовите\s+(?:ваше\s+)?имя|телефон\s+для\s+связи|этаж\s+и\s+(?:номер\s+)?квартир)\b",
+                low,
+            )
+        ):
+            return False, "premature_contact_prompt"
 
         allowed_prices = collect_allowed_catalog_prices(self.catalog, state)
         spoken_prices = extract_spoken_prices(reply)
@@ -2810,22 +3079,32 @@ class MarinaDialogEngine:
 
         if must_mention_post:
             post_markers = (
-                ("после акции", "абонемент", "без акции", "после промо", "предоплат", "помесячн")
+                ("после акции", "абонемент", "без акции", "после промо", "предоплат", "помесячн", "руб", "личный кабинет", "пополн")
                 if (is_consultative_branch and state.post_promo_explained and act != "present_tariff")
                 else ("после акции", "абонемент", "без акции", "после промо")
             )
             if not any(k in low for k in post_markers):
                 return False, "missing_post_promo_disclosure"
 
-        is_hesitation_reply = bool("не тороп" in low or "бронь" in low or "полчаса" in low)
+        is_hesitation_reply = bool("не тороп" in low or "бронь" in low or "полчаса" in low or "смущает" in low)
+        skip_pitch_checks = bool(is_consultative_branch and state.post_promo_explained and require_post_promo is False)
         if not is_side_turn and not is_hesitation_reply and ticket is None:
-            if act == "present_tariff" and state.recommendations and state.recommendations.top_tariffs:
+            if act == "present_tariff" and not skip_pitch_checks and state.recommendations and state.recommendations.top_tariffs:
                 cands = list(state.recommendations.all_scored_tariffs or state.recommendations.top_tariffs)
                 if state.recommendations.requested_tariff_check and state.recommendations.requested_tariff_check.better_alternative:
                     cands.append(state.recommendations.requested_tariff_check.better_alternative)
                 mentioned_ids = _reply_mentions_tariff(reply, cands)
                 if not mentioned_ids:
                     return False, "missing_tariff_name"
+                sel_tid = state.order_fields.selected_tariff_id
+                if (
+                    sel_tid
+                    and ctx is not None
+                    and ctx.offered_cheaper_tariff_id == sel_tid
+                    and ctx.explicit_tariff_choice_id == sel_tid
+                    and sel_tid not in mentioned_ids
+                ):
+                    return False, "wrong_tariff_presented"
                 if not (ctx and ctx.presented_tariffs and ext and ext.asks_post_promo):
                     mentioned_promos = [t for t in cands if t.tariff_id in mentioned_ids and t.is_promo and t.price.promo_monthly_rub]
                     if mentioned_promos:
@@ -2866,7 +3145,7 @@ class MarinaDialogEngine:
                 ):
                     return False, "missing_check_offer"
             elif act == "confirm_offer":
-                if "?" not in reply and not any(k in low for k in ("оформ", "подход", "устраива", "заявк", "выбира", "подтверд")):
+                if "?" not in reply and not any(k in low for k in ("оформ", "подход", "устраива", "заявк", "выбира", "подтверд", "переход", "остав", "продолж")):
                     return False, "missing_confirm_prompt"
 
         if fast_path:

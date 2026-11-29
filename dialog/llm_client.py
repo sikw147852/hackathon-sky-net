@@ -206,6 +206,39 @@ _VALID_TARIFF_IDS = frozenset({
     "country_250", "country_pro_600",
 })
 
+_EXPLICIT_TARIFF_PICK_RE = re.compile(
+    r"\b(?:давайте|бер[её]м|возьм[её]м|выбира\w*|оставим|оставь\w*|переключ\w*|поставь\w*|оформ\w*|подключ\w*|хотим)\s+"
+    r"(?:тогда\s+)?(?:тариф\s+|вариант\s+)?(?:хочу(?:\s+скайн[еэ]т)?\s*(?:1000|400|100)|т[\s-]*\d+|1000|400|100|сотк\w*|четырест\w*|тысяч\w*|гигабит\w*)",
+    re.I,
+)
+_EXPLICIT_TARIFF_CUE_RE = re.compile(
+    r"\b(?:100|250|400|500|600|800|1000|сотк\w*|четырест\w*|пятьсот|шестьсот|восемьсот|тысяч\w*|1сяч\w*|гигабит\w*|кантри|т[\s-]*\d+|про|pro|максимальн\w*|самый\s+(?:быстр\w*|деш[её]в\w*))\b",
+    re.I,
+)
+
+
+def _is_tariff_comparison_or_doubt_question(raw: str, low: str, state: ConsultState) -> bool:
+    """Return True when utterance compares or questions tariffs rather than choosing one."""
+    if state.recommendations is None:
+        return False
+    if _EXPLICIT_TARIFF_PICK_RE.search(low):
+        return False
+    has_100 = bool(re.search(r"\b(?:100|сотк\w*|ста)\b", low))
+    has_400 = bool(re.search(r"\b(?:400|четырест\w*)\b", low))
+    has_1000 = bool(re.search(r"\b(?:1000|1\s*000|тысяч\w*|1сяч\w*|гигабит\w*)\b", low))
+    if (int(has_100) + int(has_400) + int(has_1000)) >= 2:
+        return True
+    doubt_or_q = bool(
+        re.search(
+            r"\b(?:почему\s+именно|хватит\s+ли|не\s+хватит|подойд[её]т\s+ли|чем\s+отлича\w*|в\s+ч[её]м\s+разница|"
+            r"не\s+(?:очень\s+)?понима\w*[^.?!]{0,30}разниц\w*|не\s+много\s+ли|немного\s+будет|не\s+перебор|"
+            r"зачем\s+(?:мне|нам)\s+стольк\w*|объясни\w*|что\s+(?:это\s+)?(?:значит|такое)|"
+            r"поменять\s+скорост\w*|сменить\s+скорост\w*|увеличить\s+скорост\w*|или\s+посмотрим)\b",
+            low,
+        )
+    )
+    return bool(doubt_or_q or ("?" in raw and not re.search(r"\b(?:подключ\w*|оформ\w*|давайте)\b", low)))
+
 
 def is_explicit_submit(user_text: str) -> bool:
     """Return True when caller explicitly commands to submit/create an order or check request."""
@@ -532,28 +565,36 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         turn.router_age_years = yrs
         if yrs >= 4:
             turn.router_gigabit = False
-    elif re.search(r"\bстарый\s+роутер\b|\bдве\s+антенны\b|\b100\s*мегабит\w*\s+роутер|\bне\s+гигабитный\b", low):
+    elif re.search(
+        r"\b(?:стар\w+|стареньк\w+|слаб\w+|слабеньк\w+|древн\w+)\s+роутер\w*\b"
+        r"|\bроутер\w*[^.?!]{0,40}\b(?:стар\w+|стареньк\w+|слаб\w+|слабеньк\w+|древн\w+|100\s*мегабит\w*|не\s+гигабит\w*)\b"
+        r"|\bдве\s+антенны\b|\b100\s*мегабит\w*\s+роутер|\bне\s+гигабитный\b",
+        low,
+    ):
         turn.has_own_router = True
         turn.router_gigabit = False
-    elif re.search(r"\b(?:роутер\s+нужен|нужен\s+(?:ваш\s+)?роутер|нет\s+роутера|возьм[её]м\s+(?:ваш\s+)?роутер|добавьте\s+роутер)\b", low):
+    elif re.search(
+        r"\b(?:роутер\s+нужен|нужен\s+(?:ваш\s+)?роутер|ваш\s+роутер|нет\s+роутера|возьм[её]м\s+(?:ваш\s+)?роутер|добавьте\s+роутер)\b",
+        low,
+    ) or (
+        state.recommendations is not None
+        and re.fullmatch(r"(?:(?:да|ага|угу|нет)[,\s]+)*(?:нужен\s+)?ваш(?:\s+роутер)?[.!]*", low)
+    ):
         turn.has_own_router = False
-    elif re.search(r"\b(?:свой\s+роутер|роутер\s+уже\s+есть|есть\s+(?:свой\s+)?роутер)\b", low):
+    elif re.search(
+        r"\b(?:свой\s+роутер|роутер\s+(?:уже\s+|у\s+(?:меня|нас)\s+)?есть|есть\s+(?:у\s+(?:меня|нас)\s+)?(?:свой\s+)?роутер|у\s+(?:меня|нас)\s+свой(?:\s+роутер)?)\b",
+        low,
+    ) or (
+        state.recommendations is not None
+        and re.fullmatch(r"(?:(?:да|ага|угу|конечно|так|ну)[,\s]+)*(?:мой|свой|у\s+меня\s+свой|роутер\s+свой)(?:\s+роутер)?[.!]*", low)
+    ):
         turn.has_own_router = True
         if re.search(r"\b(?:гигабитный|wi-?fi\s*6|новый\s+роутер)\b", low):
             turn.router_gigabit = True
 
     # Customer explicitly names a tariff (never trigger on street house numbers, router-speed or comparison questions)
     is_router_speed_q = bool(re.search(r"\b(?:роутер\w*[^.?!]{0,25}(?:100|400|1000)|потянет\s+ли[^.?!]{0,25}(?:100|400|1000))\b", low))
-    is_speed_comparison_q = bool(
-        state.recommendations is not None
-        and "?" in raw
-        and re.search(
-            r"\b(?:почему\s+именно|хватит\s+ли|не\s+хватит|подойд[её]т\s+ли|чем\s+отлича\w*|в\s+ч[её]м\s+разница|"
-            r"поменять\s+скорост\w*|сменить\s+скорост\w*|увеличить\s+скорост\w*)\b",
-            low,
-        )
-        and not re.search(r"\b(?:хочу|давайте|бер[её]м|возьм[её]м|оформ\w*|подключ\w*)\b", low)
-    )
+    is_speed_comparison_q = _is_tariff_comparison_or_doubt_question(raw, low, state)
     prefer_base = bool(re.search(r"\b(?:т[\s-]*\d+|базов\w*)\b", low)) or bool(
         state.coverage and not state.coverage.promo_eligible
     )
@@ -669,11 +710,25 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
         turn.comment_for_installer = "; ".join(dict.fromkeys(merged_comments))
 
     # Rejection / hesitation vs explicit/soft confirmation
-    if re.search(r"\b(?:дорого\w*|не\s+подходит|не\s+устраивает)\b", low) or (
+    if re.search(
+        r"\b(?:дорого\w*|не\s+подходит|не\s+устраивает|не\s+(?:очень\s+)?хочу\s+тратить\s+много|тратить\s+много\s+денег|не\s+хочу\s+переплач\w*|побюджетн\w*)\b",
+        low,
+    ) or (
         not is_explicit_submit(raw)
         and re.search(r"\b(?:давайте\s+дешевле|подешевле|другой\s+тариф)\b", low)
     ):
         turn.reject_offer = True
+
+    if (
+        state.coverage is not None
+        and state.address.status == BuildingStatus.READY
+        and state.recommendations is not None
+        and not turn.raw_address
+        and not is_explicit_submit(raw)
+        and re.search(r"\b(?:думаю,?\s*нет|наверное,?\s*нет|пока\s+нет|не\s+уверен\w*)\b", low)
+    ):
+        turn.reject_offer = True
+        turn.confirm_order = False
 
     if (
         state.coverage is not None
@@ -687,7 +742,10 @@ def heuristic_extract(user_text: str, state: ConsultState) -> ExtractedTurn:
     is_hesitating = bool(
         re.search(r"\b(?:подумаю|посоветуюсь|сравню|сравнить\s+с|отмените\s+бронь|пока\s+не\s+оформля\w*|посмотрю\s+условия)\b", low)
     )
-    if "?" not in raw and not turn.reject_offer and not turn.address_rejected and not is_hesitating:
+    needs_clarification = bool(
+        re.search(r"\b(?:не\s+(?:очень\s+)?понима\w*|не\s+поня\w*|объясни(?:те|ть)?|другим\s+языком|простым\s+языком)\b", low)
+    )
+    if "?" not in raw and not turn.reject_offer and not turn.address_rejected and not is_hesitating and not needs_clarification:
         if is_explicit_submit(raw) or _SOFT_AGREE_RE.search(low):
             turn.confirm_order = True
         elif state.node == DialogNode.CONFIRM_AND_SLOT and re.fullmatch(
@@ -1311,6 +1369,13 @@ class OpenAICompatibleExtractor:
                 if heur.address_rejected and not heur_has_full_addr and not _ADDRESS_REJECT_FALSE_POS_RE.search(user_text.casefold()):
                     merged["address_rejected"] = True
                 low_u = user_text.casefold().replace("ё", "е")
+                if re.search(r"\b(?:не\s+(?:очень\s+)?понима\w*|не\s+поня\w*|объясни(?:те|ть)?|другим\s+языком|простым\s+языком)\b", low_u):
+                    merged["confirm_order"] = False
+                if merged.get("requested_tariff_id"):
+                    if _is_tariff_comparison_or_doubt_question(user_text, low_u, state) or (
+                        not heur.requested_tariff_id and not _EXPLICIT_TARIFF_CUE_RE.search(low_u)
+                    ):
+                        merged.pop("requested_tariff_id", None)
                 if not heur.work_date and not _WORK_DATE_VALID_RE.search(low_u):
                     merged.pop("work_date", None)
                 if not heur.work_time and not re.search(
@@ -1389,13 +1454,16 @@ class OpenAICompatibleExtractor:
         def _on_meta(ttft_ms: float, _tier: str | None) -> None:
             self.last_reply_ttft_ms = ttft_ms
 
+        is_consult_qa = grounded_context.get("response_mode") == "consultative_qa"
+        reply_max_tokens = 240 if is_consult_qa else 140
+        reply_temp = 0.45 if is_consult_qa else 0.35
         try:
             if type(self)._post_chat_completion is OpenAICompatibleExtractor._post_chat_completion:
                 async for delta in self._post_chat_completion_stream(
                     messages,
                     json_mode=False,
-                    max_tokens=140,
-                    temperature=0.35,
+                    max_tokens=reply_max_tokens,
+                    temperature=reply_temp,
                     on_meta=_on_meta,
                 ):
                     yielded = True
@@ -1404,8 +1472,8 @@ class OpenAICompatibleExtractor:
                 generated = await self._post_chat_completion(
                     messages,
                     json_mode=False,
-                    max_tokens=140,
-                    temperature=0.35,
+                    max_tokens=reply_max_tokens,
+                    temperature=reply_temp,
                 )
                 if generated:
                     yielded = True

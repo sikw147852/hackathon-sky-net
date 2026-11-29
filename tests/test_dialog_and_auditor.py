@@ -1177,3 +1177,164 @@ def test_regression_stt_dom_n_glitch_inherits_street(tmp_path):
             storage.close()
 
     asyncio.run(_run())
+
+
+def test_regression_consultative_qa_plain_guides_stepdown_and_no_router_loop(tmp_path):
+    import re
+    from contracts.schemas import AddressInfo, ConsultState, CustomerNeeds, RecommendationBundle
+    from dialog.flows import find_cheaper_alternative
+    from dialog.llm_client import OpenAICompatibleExtractor, heuristic_extract
+    from voice_core.normalizer import normalize_for_tts
+
+    # 1) Old router & short "Да, свой." recognition
+    st_rec = ConsultState(
+        session_id="s-r",
+        address=AddressInfo(street="Комендантский проспект", house="17", corpus="1", status=BuildingStatus.READY, verified=True),
+        needs=CustomerNeeds(people_count=2, work_from_home=True),
+        recommendations=RecommendationBundle(estimated_bandwidth_mbps=120, recommended_min_mbps=400),
+    )
+    ext_old = heuristic_extract("А-а, да, роутер есть у меня, но вот он старенький довольно. 1 000 Мбит немного будет?", st_rec)
+    assert ext_old.has_own_router is True
+    assert ext_old.router_gigabit is False
+    assert ext_old.requested_tariff_id is None
+
+    ext_own = heuristic_extract("Да, свой.", st_rec)
+    assert ext_own.has_own_router is True
+
+    ext_cmp = heuristic_extract(
+        "Смотрите, я не очень хочу тратить много денег и не очень понимаю пока что разницу. Вот это хочу 1сячу, хочу четыреста. Объясните простым языком. В чём разница?",
+        st_rec,
+    )
+    assert ext_cmp.requested_tariff_id is None
+    assert ext_cmp.reject_offer is True
+
+    # 2) Step-down from 1000 picks 400 first (never skips straight to 100)
+    from skynet_domain.catalog import SkyNetCatalog
+    from skynet_domain.coverage import CoverageService
+    from skynet_domain.recommender import recommend
+
+    cov = CoverageService()
+    _, cov_rec = cov.check_address("Комендантский проспект, 17 корпус 1")
+    bundle = recommend(CustomerNeeds(people_count=3, work_from_home=True, simultaneous_calls=2, gaming_or_4k=True), cov_rec, SkyNetCatalog())
+    t1000 = next(t for t in bundle.all_scored_tariffs if t.tariff_id == "hochu_1000")
+    t400 = next(t for t in bundle.all_scored_tariffs if t.tariff_id == "hochu_400")
+    assert find_cheaper_alternative(bundle, t1000).tariff_id == "hochu_400"
+    assert find_cheaper_alternative(bundle, t400).tariff_id == "hochu_100"
+
+    # 3) Live LLM consultative flow: zero false missing_post_promo_disclosure & zero repeated router prompts
+    class FakeHumanConsultExtractor(OpenAICompatibleExtractor):
+        def __init__(self):
+            super().__init__(api_key="fake-key", model="fake-gpt")
+            self.seen_contexts: list[dict] = []
+
+        async def __call__(self, user_text, state, recent_turns, **kwargs):
+            ext = heuristic_extract(user_text, state)
+            ext.reply = ""
+            return ext
+
+        async def generate_reply(self, *, user_text, state, recent_turns, grounded_context, draft_reply, avoid_opener="", last_assistant_reply=""):
+            self.seen_contexts.append(grounded_context)
+            low = user_text.casefold()
+            if "немного будет" in low:
+                return (
+                    "Тысяча мегабит это один гигабит, максимальный тариф с запасом для 4K, параллельной работы и быстрой загрузки больших игр. "
+                    "Для ваших задач уверенно хватит и четырёхсот мегабит, а старый роутер скорость выше ста урежет. Оставим 400 или 1000?"
+                )
+            if "в чём разница" in low:
+                return (
+                    "Хочу СкайНэт 1000 это один гигабит, максимум для скачивания тяжёлых файлов за минуты, стоит 540 рублей по акции и от 1000 по абонементу. "
+                    "Хочу СкайНэт 400 подойдёт семье с созвонами и играми без переплаты: 575 рублей по акции и от 850 потом. Что ближе?"
+                )
+            if "по оплате" in low:
+                return (
+                    "Оплата работает просто: при подключении один раз пополняете счёт в личном кабинете на 2300 рублей за первые 120 дней, само подключение бесплатное. "
+                    "Потом платите помесячно или берёте абонемент на полгода или год со скидкой, наличные мастеру не нужны. Понятно объяснила?"
+                )
+            if "думаю, нет" in low:
+                return (
+                    "Хорошо, не тороплю. Можем ещё снизить цену и посмотреть базовый тариф Хочу СкайНэт 100 или оставить расчёт на полчаса. Как удобнее?"
+                )
+            return draft_reply
+
+    async def _run() -> None:
+        storage = SkyNetStorage(tmp_path / "human_qa.sqlite3")
+        ext = FakeHumanConsultExtractor()
+        engine = MarinaDialogEngine(storage=storage, extractor=ext)
+        try:
+            await engine.start_session("s-hqa", caller_id="c-hqa")
+            await engine.process_turn("s-hqa", "Комендантский проспект, дом 17 корпус 1.", deliver_immediately=True)
+            r_init = await engine.process_turn(
+                "s-hqa",
+                "Мы вдвоём с женой работаем из дома, ребёнок играет на приставке, хотим Хочу СкайНэт 1000.",
+                deliver_immediately=True,
+            )
+            assert r_init.state.order_fields.selected_tariff_id == "hochu_1000"
+            ctx = engine.get_context("s-hqa")
+            assert ctx is not None and ctx.asked_router_question is True
+
+            # Guardrail blocks re-asking router once already asked
+            ok_rep, reason_rep = engine._check_grounded_reply(
+                "Понятно. Роутер свой или наш?",
+                r_init.state,
+                None,
+                ctx=ctx,
+                is_consultative_branch=True,
+                require_post_promo=False,
+            )
+            assert ok_rep is False and reason_rep == "repeated_router_question"
+
+            # Consultative doubt on 1000 Mbps + old router (note: no repeating prices/router loop)
+            r_q1 = await engine.process_turn(
+                "s-hqa",
+                "А-а, да, роутер есть у меня, но вот он старенький довольно. Слушайте, 1 000 Мбит немного будет?",
+                deliver_immediately=True,
+            )
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r_q1.state.needs.has_own_router is True
+            assert r_q1.state.needs.router_gigabit is False
+            g1 = ext.seen_contexts[-1]
+            assert g1["response_mode"] == "consultative_qa"
+            assert g1["router_already_asked"] is True
+            assert len(g1.get("available_tariffs", [])) >= 3
+            assert all("plain_guide" in t for t in g1["available_tariffs"])
+
+            # Price objection + plain-language comparison -> steps down to hochu_400
+            r_cmp = await engine.process_turn(
+                "s-hqa",
+                "Смотрите, я не очень хочу тратить много денег и не очень понимаю пока что разницу. Вот это хочу 1сячу, хочу четыреста. Объясните простым языком. В чём разница?",
+                deliver_immediately=True,
+            )
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r_cmp.state.order_fields.selected_tariff_id == "hochu_400"
+            assert "есть вариант проще: хочу скайнэт 1000" not in r_cmp.reply_text.casefold()
+
+            # Freeform payment confusion with "Да-да, давайте сделаем" lead -> must NOT prematurely confirm
+            r_pay = await engine.process_turn(
+                "s-hqa",
+                "Да-да, давайте сделаем. А-а, но я не понимаю конкретно по оплате ещё раз. Можете другим языком объяснить?",
+                deliver_immediately=True,
+            )
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r_pay.state.conditions_confirmed is False
+            assert "роутер свой" not in r_pay.reply_text.casefold()
+
+            # Soft decline -> calm response, never parroting pitch or "Есть вариант проще: 1000"
+            r_soft = await engine.process_turn("s-hqa", "Хмм, нет, думаю, нет.", deliver_immediately=True)
+            assert ctx.last_reply_source == "reply_generator"
+            assert ctx.last_reply_fallback_reason == ""
+            assert r_soft.state.conditions_confirmed is False
+            assert "не тороп" in r_soft.reply_text.casefold()
+
+            for txt in (r_q1.reply_text, r_cmp.reply_text, r_pay.reply_text, r_soft.reply_text):
+                spoken = normalize_for_tts(txt, add_stress=False, tune_pauses=True)
+                assert not re.search(r"\d", spoken), f"Unexpanded digit in {spoken!r}"
+
+            audit = engine.auditor.audit(ctx, engine.catalog, ticket=None)
+            assert audit.score == 100
+        finally:
+            storage.close()
+
+    asyncio.run(_run())
